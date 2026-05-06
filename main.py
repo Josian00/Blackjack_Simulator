@@ -1,16 +1,60 @@
-# This is a sample Python script.
+from Player import Player
 
-# Press ⌃R to execute it or replace it with your code.
-# Press Double ⇧ to search everywhere for classes, files, tool windows, actions, and settings.
-
-
-def print_hi(name):
-    # Use a breakpoint in the code line below to debug your script.
-    print(f'Hi, {name}')  # Press ⌘F8 to toggle the breakpoint.
+player = Player(1)
 
 
-# Press the green button in the gutter to run the script.
-if __name__ == '__main__':
-    print_hi('PyCharm')
+def print_feedback():
+    print("\n" + player.get_game_state())
+    print("Current Balance:", player.balance, "$")
+    print("Available actions:", player.get_available_actions())
+    print("Commands: hit, stand, double, split, insurance, new, quit")
 
-# See PyCharm help at https://www.jetbrains.com/help/pycharm/
+
+print("Blackjack game")
+print("Type a command to play. Start a new game with 'new' or exit with 'quit'.")
+
+bet_placed = False
+while True:
+    if player.is_round_finished:
+        print_feedback()
+        choice = input("Round finished. Type 'new' to start again or 'quit' to exit: ").strip().lower()
+        if choice == "new":
+            bet_placed = False
+            player.start_new_game([player.player_id])
+            continue
+        if choice == "quit":
+            break
+        print("Unknown command. Use 'new' or 'quit'.")
+        continue
+
+    print_feedback()
+    if not bet_placed:
+        try:
+            bet_amount = int(input("How much do you want to bet?: "))
+            if not player.place_bet(bet_amount):
+                print("Invalid amount")
+                continue
+        except ValueError as ve:
+            print(ve)
+            continue
+    bet_placed = True
+    choice = input("Your move: ").strip().lower()
+
+    if choice == "quit":
+        break
+    if choice == "new":
+        player.start_new_game([player.player_id])
+        continue
+
+    action = player.env.parse_action(choice)
+    if action is None:
+        print("Invalid action. Try hit, stand, double, split, insurance, new, or quit.")
+        continue
+
+    try:
+        possible_actions, reward, current_id = player.take_action(action)
+        print(f"Action: {action.name}, Reward: {reward}, Current player: {current_id}")
+        print("You won:", player.apply_payout())
+    except RuntimeError as exc:
+        print(exc)
+print("Goodbye!")

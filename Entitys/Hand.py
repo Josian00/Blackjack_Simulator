@@ -22,6 +22,9 @@ class Hand:
 
     def is_blackjack(self) -> bool:
         return len(self.cards) == 2 and self.get_value() == 21
+    
+    def is_done(self) -> bool:
+        return self.get_value() == 21
 
     def is_busted(self) -> bool:
         return self.get_value() > 21
