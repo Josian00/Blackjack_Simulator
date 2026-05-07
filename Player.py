@@ -15,6 +15,8 @@ class Player:
             )
         if action == Action.Insurance:
             self.balance -= 0.5 * self.current_bet
+        if action == Action.Double:
+            self.balance -= self.current_bet
         return self.env.play_game(action)
     
     def place_bet(self, amount: float) -> bool:
