@@ -6,6 +6,7 @@ player = Player(1)
 ### Insurance testen (geld wird abgezogen aber payout noch nicht getestet)
 ### Multiplayer testen
 ### statt new, next round und new für reset benutzen also "neues Spiel"
+### wann reshuffle? manuell auslösen oder nach bestimmter policy?
 
 def print_feedback():
     print("\n" + player.get_game_state())
@@ -22,8 +23,8 @@ while True:
     if player.is_round_finished:
         print_feedback()
         print("You won:", player.apply_payout())
-        choice = input("Round finished. Type 'new' to start again or 'quit' to exit: ").strip().lower()
-        if choice == "new":
+        choice = input("Round finished. Type 'next' to start again or 'quit' to exit: ").strip().lower()
+        if choice == "next":
             bet_placed = False
             player.start_new_game([player.player_id])
             continue
@@ -47,7 +48,7 @@ while True:
 
     if choice == "quit":
         break
-    if choice == "new":
+    if choice == "next":
         player.start_new_game([player.player_id])
         continue
 

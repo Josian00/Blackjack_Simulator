@@ -13,7 +13,7 @@ class Blackjack_env:
         self.game_state.start(self.player_ids)
 
     def reset(self, player_ids: list[int] | None = None):
-        self.new_game(player_ids)
+        self.__init__(player_ids)
 
     def is_round_finished(self) -> bool:
         return self.game_state.round_finished
