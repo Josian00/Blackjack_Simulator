@@ -3,7 +3,7 @@ from Player import Player
 player = Player(1)
 
 ### Deck leer abfangen
-### Insurance testen
+### Insurance testen (geld wird abgezogen aber payout noch nicht getestet)
 ### Multiplayer testen
 ### statt new, next round und new für reset benutzen also "neues Spiel"
 
