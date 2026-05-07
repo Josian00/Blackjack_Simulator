@@ -7,6 +7,7 @@ player = Player(1)
 ### Multiplayer testen
 ### statt new, next round und new für reset benutzen also "neues Spiel"
 ### wann reshuffle? manuell auslösen oder nach bestimmter policy?
+### check if instant blackjack before asking for move
 
 def print_feedback():
     print("\n" + player.get_game_state())
