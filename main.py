@@ -2,6 +2,10 @@ from Player import Player
 
 player = Player(1)
 
+### Deck leer abfangen
+### Insurance testen
+### Multiplayer testen
+### statt new, next round und new für reset benutzen also "neues Spiel"
 
 def print_feedback():
     print("\n" + player.get_game_state())
@@ -17,6 +21,7 @@ bet_placed = False
 while True:
     if player.is_round_finished:
         print_feedback()
+        print("You won:", player.apply_payout())
         choice = input("Round finished. Type 'new' to start again or 'quit' to exit: ").strip().lower()
         if choice == "new":
             bet_placed = False
@@ -27,7 +32,6 @@ while True:
         print("Unknown command. Use 'new' or 'quit'.")
         continue
 
-    print_feedback()
     if not bet_placed:
         try:
             bet_amount = int(input("How much do you want to bet?: "))
@@ -38,6 +42,7 @@ while True:
             print(ve)
             continue
     bet_placed = True
+    print_feedback()
     choice = input("Your move: ").strip().lower()
 
     if choice == "quit":
@@ -54,7 +59,6 @@ while True:
     try:
         possible_actions, reward, current_id = player.take_action(action)
         print(f"Action: {action.name}, Reward: {reward}, Current player: {current_id}")
-        print("You won:", player.apply_payout())
     except RuntimeError as exc:
         print(exc)
 print("Goodbye!")

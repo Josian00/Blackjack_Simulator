@@ -26,7 +26,6 @@ class GameState:
                 self.player_hands[i].add_card(self.deck.draw())
             self.dealer_hand.add_card(self.deck.draw())
 
-        self._skip_finished_hands()
 
 
     def doAction(self, action: Action | None):
@@ -78,7 +77,7 @@ class GameState:
             return []
         if len(self.player_hands[self.current_hand_idx].cards) == 2:
             actions.append(Action.Double)
-            if self.dealer_hand.is_first_Card_ace():
+            if self.dealer_hand.is_first_Card_ace() and not self.player_hands[self.current_hand_idx].insurance:
                actions.append(Action.Insurance)
             if self.player_hands[self.current_hand_idx].has_pair():
                 actions.append(Action.Split)
@@ -102,6 +101,7 @@ class GameState:
             Payout(player_id=player_id, payout=payout)
             for player_id, payout in payout_map.items()
         ]
+    
     def evaluateHands(self) -> list[Payout]:
         payout_map: dict[int, float] = {}
 
