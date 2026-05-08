@@ -226,32 +226,8 @@ class GameState:
         self.current_player_id = None
 
     def get_state_string(self, beautiful: bool = True) -> str:
-        if beautiful:
-            state = f"Current Player: {self.current_player_id}\n"
-            state += "Round Finished: " + ("Yes" if self.round_finished else "No") + "\n\n"
-            
-            state += "Player Hands:\n"
-            for hand in self.player_hands:
-                cards_str = ", ".join(str(card) for card in hand.cards)
-                value = hand.get_value()
-                status = ""
-                if hand.is_blackjack():
-                    status = " (Blackjack!)"
-                elif hand.is_busted():
-                    status = " (Busted!)"
-                state += f"Player {hand.player_id}: [{cards_str}] (Value: {value}){status}\n"
-            
-            state += "\nDealer Hand:\n"
-            if self.dealer_hand.cards:
-                dealer_cards = [str(self.dealer_hand.cards[0]), "?"] if len(self.dealer_hand.cards) > 1 and not self.round_finished else [str(card) for card in self.dealer_hand.cards]
-                dealer_str = ", ".join(dealer_cards)
-                dealer_value = self.dealer_hand.get_value() if self.round_finished else "?"
-                state += f"Dealer: [{dealer_str}] (Value: {dealer_value})"
-            else:
-                state += "Dealer: No cards"
-            
-            return state
-        else:
+        if not beautiful:
+            # Dein bestehender JSON-Teil bleibt unverändert
             import json
             player_hands = []
             for hand in self.player_hands:
@@ -261,15 +237,20 @@ class GameState:
                     "value": hand.get_value(),
                     "blackjack": hand.is_blackjack(),
                     "busted": hand.is_busted(),
+                    "done": hand.is_done(),
                     "bet": hand.bet,
-                    "insurance": hand.insurance
+                    "insurance": hand.insurance,
+                    "has_active": hand.player_id == self.current_player_id
                 })
-            
-            dealer_cards = [str(card) for card in self.dealer_hand.cards] if self.round_finished else ([str(self.dealer_hand.cards[0])] + ["?"] * (len(self.dealer_hand.cards) - 1)) if self.dealer_hand.cards else []
-            
+
+            dealer_cards = [str(card) for card in self.dealer_hand.cards] if self.round_finished else (
+                    [str(self.dealer_hand.cards[0])] + ["?"] * (len(self.dealer_hand.cards) - 1)
+            ) if self.dealer_hand.cards else []
+
             state_dict = {
                 "current_player_id": self.current_player_id,
                 "round_finished": self.round_finished,
+                "current_hand_index": self.current_hand_idx,
                 "player_hands": player_hands,
                 "dealer_hand": {
                     "cards": dealer_cards,
@@ -280,4 +261,42 @@ class GameState:
                 "possible_actions": [action.name for action in self.possibleActions()]
             }
             return json.dumps(state_dict, indent=2)
+        # beautiful = True ab hier
+        state = f"Current Player: {self.current_player_id}\n"
+        state += "Round Finished: " + ("Yes" if self.round_finished else "No") + "\n\n"
+
+        state += "Player Hands:\n"
+        for idx, hand in enumerate(self.player_hands):
+            cards_str = ", ".join(str(card) for card in hand.cards)
+            value = hand.get_value()
+            status = []
+
+            if hand.is_blackjack():
+                status.append("Blackjack")
+            if hand.is_busted():
+                status.append("Busted")
+            if hand.is_done():
+                status.append("Done")
+            if idx == self.current_hand_idx and not self.round_finished:
+                status.append("ACTIVE")
+
+            status_str = f" ({', '.join(status)})" if status else ""
+
+            state += (
+                f"Hand #{idx} | Player {hand.player_id}: "
+                f"[{cards_str}] (Value: {value}, Bet: {hand.bet}){status_str}\n"
+            )
+
+        state += "\nDealer Hand:\n"
+        if self.dealer_hand.cards:
+            dealer_cards = [str(self.dealer_hand.cards[0]), "?"] \
+                if len(self.dealer_hand.cards) > 1 and not self.round_finished \
+                else [str(card) for card in self.dealer_hand.cards]
+            dealer_str = ", ".join(dealer_cards)
+            dealer_value = self.dealer_hand.get_value() if self.round_finished else "?"
+            state += f"Dealer: [{dealer_str}] (Value: {dealer_value})"
+        else:
+            state += "Dealer: No cards"
+
+        return state
 
