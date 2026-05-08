@@ -26,6 +26,18 @@ class GameState:
                 self.player_hands[i].add_card(self.deck.draw())
             self.dealer_hand.add_card(self.deck.draw())
 
+        self._skip_finished_hands()
+
+    def current_hand(self) -> Hand | None:
+        if self.round_finished:
+            return None
+        return self.player_hands[self.current_hand_idx]
+    
+    def is_current_hand_finished(self) -> bool:
+        hand = self.current_hand()
+        if hand is None:
+            return True
+        return hand.is_blackjack() or hand.is_busted() or hand.is_done()
 
 
     def doAction(self, action: Action | None):
@@ -73,7 +85,6 @@ class GameState:
             return []
         actions: list[Action] = []
         if self.player_hands[self.current_hand_idx].is_blackjack() or self.player_hands[self.current_hand_idx].is_busted():
-            self._advance_to_next_hand()
             return []
         if len(self.player_hands[self.current_hand_idx].cards) == 2:
             actions.append(Action.Double)
