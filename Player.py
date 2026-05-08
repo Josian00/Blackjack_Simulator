@@ -28,23 +28,6 @@ class Player:
         self.env.set_bets(bet_dict)
         return True
 
-    def apply_payout(self) -> float:
-        insurance = self.payout_insurance()
-        payouts = self.env.game_state.evaluateHands()
-        for payout in payouts:
-            if payout.player_id == self.player_id:
-                if payout.payout >= 0: self.balance += payout.payout + insurance
-                return payout.payout + insurance
-        return 0 + insurance
-    
-    def payout_insurance(self) -> float:
-        insurance = self.env.game_state.payoutInsurance()
-        for insure in insurance:
-            if insure.player_id == self.player_id:
-                if insure.payout >= 0: self.balance += insure.payout
-                return insure.payout
-        return 0
-
     def reset(self):
         self.env.reset([self.player_id])
 

@@ -42,6 +42,26 @@ class Blackjack_env:
 
     def get_state_string(self):
         return self.game_state.get_state_string()
+    
+    #fix
+    def apply_payout(self) -> float:
+        insurance = self.payout_insurance()
+        payouts = self.game_state.evaluateHands()
+        for payout in payouts:
+            if payout.player_id == self.player_id:
+                if payout.payout >= 0: self.balance += payout.payout + insurance
+                return payout.payout + insurance
+        return 0 + insurance
+    
+    #fix
+    def payout_insurance(self) -> float:
+        insurance = self.game_state.payoutInsurance()
+        for insure in insurance:
+            if insure.player_id == self.player_id:
+                if insure.payout >= 0: self.balance += insure.payout
+                return insure.payout
+        return 0
+
 
     @property
     def current_player_id(self) -> int:
