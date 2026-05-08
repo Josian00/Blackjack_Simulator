@@ -2,6 +2,7 @@ from Entitys.Action import Action
 from Entitys.Deck import Deck
 from Entitys.Hand import Hand
 from Entitys.Payout import Payout
+from Entitys.Phase import Phase
 
 
 class GameState:
@@ -10,14 +11,15 @@ class GameState:
         self.dealer_hand: Hand  = Hand()
         self.deck = Deck()
         self.current_hand_idx = 0
-        self.current_player_id = 0
+        self.current_player_id: int | None = 0
         self.round_finished = False
+        self.phase: Phase = Phase.PLAYER_TURNS
 
     def start(self, playerIds : list[int]):
         self.deck.shuffle()
         self.player_hands = [Hand(player_id) for player_id in playerIds]
         self.dealer_hand = Hand()
-        self.current_hand_idx = 0
+        self.current_hand_idx: int | None = 0
         self.current_player_id = self.player_hands[0].player_id if self.player_hands else 0
         self.round_finished = False
 
@@ -26,7 +28,11 @@ class GameState:
                 self.player_hands[i].add_card(self.deck.draw())
             self.dealer_hand.add_card(self.deck.draw())
 
-        self._skip_finished_hands()
+        if self.dealer_hand.is_first_Card_ace:
+            self.phase = Phase.INSURANCE
+        else:
+            self.phase = Phase.PLAYER_TURNS
+            self._skip_finished_hands()
 
     def current_hand(self) -> Hand | None:
         if self.round_finished:
@@ -41,31 +47,45 @@ class GameState:
 
 
     def doAction(self, action: Action | None):
-        if action is None:
-            self._advance_to_next_hand()
+        #Muss in eigene Methode damit die Phase advanced werden kann
+        if self.phase == Phase.INSURANCE:
+            if action is None:
+                self._advance_to_next_hand()
+                self._skip_finished_hands()
+                return
+
+            hand = self.current_hand()
+            if action == Action.Insurance:
+                hand.insurance = True
+
+        if self.phase == Phase.PLAYER_TURNS:
+
+            if action is None:
+                self._advance_to_next_hand()
+                self._skip_finished_hands()
+                return
+
+            hand = self.current_hand()
+            match action:
+                case Action.Hit:
+                    hand.add_card(self.deck.draw())
+                case Action.Stand:
+                    self._advance_to_next_hand()
+
+                case Action.Insurance:
+                    hand.insurance = True
+
+                case Action.Double:
+                    hand.bet *= 2
+                    hand.add_card(self.deck.draw())
+                    self._advance_to_next_hand()
+
+                case Action.Split:
+                    split_card = hand.cards.pop()
+                    hand.add_card(self.deck.draw())
+                    new_hand = Hand(player_id=hand.player_id,bet=hand.bet, cards=[split_card,self.deck.draw()])
+                    self.player_hands.insert(self.current_hand_idx + 1,new_hand)
             self._skip_finished_hands()
-            return
-
-        match action:
-            case Action.Hit:
-                self.current_hand().add_card(self.deck.draw())
-            case Action.Stand:
-                self._advance_to_next_hand()
-
-            case Action.Insurance:
-                self.current_hand().insurance = True
-
-            case Action.Double:
-                self.current_hand().bet *= 2
-                self.current_hand().add_card(self.deck.draw())
-                self._advance_to_next_hand()
-
-            case Action.Split:
-                split_card = self.current_hand().cards.pop()
-                self.current_hand().add_card(self.deck.draw())
-                new_hand = Hand(player_id=self.current_hand().player_id,bet=self.current_hand().bet, cards=[split_card,self.deck.draw()])
-                self.player_hands.insert(self.current_hand_idx + 1,new_hand)
-        self._skip_finished_hands()
 
     def _advance_to_next_hand(self):
         self.current_hand_idx += 1
