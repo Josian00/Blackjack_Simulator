@@ -43,40 +43,41 @@ class GameState:
     def doAction(self, action: Action | None):
         if action is None:
             self._advance_to_next_hand()
+            self._skip_finished_hands()
             return
 
         match action:
             case Action.Hit:
-                self.player_hands[self.current_hand_idx].add_card(self.deck.draw())
+                self.current_hand().add_card(self.deck.draw())
             case Action.Stand:
                 self._advance_to_next_hand()
 
             case Action.Insurance:
-                self.player_hands[self.current_hand_idx].insurance = True
+                self.current_hand().insurance = True
 
             case Action.Double:
-                self.player_hands[self.current_hand_idx].bet *= 2
-                self.player_hands[self.current_hand_idx].add_card(self.deck.draw())
+                self.current_hand().bet *= 2
+                self.current_hand().add_card(self.deck.draw())
                 self._advance_to_next_hand()
 
             case Action.Split:
-                split_card = self.player_hands[self.current_hand_idx].cards.pop()
-                self.player_hands[self.current_hand_idx].add_card(self.deck.draw())
-                new_hand = Hand(player_id=self.player_hands[self.current_hand_idx].player_id,bet=self.player_hands[self.current_hand_idx].bet, cards=[split_card,self.deck.draw()])
+                split_card = self.current_hand().cards.pop()
+                self.current_hand().add_card(self.deck.draw())
+                new_hand = Hand(player_id=self.current_hand().player_id,bet=self.current_hand().bet, cards=[split_card,self.deck.draw()])
                 self.player_hands.insert(self.current_hand_idx + 1,new_hand)
         self._skip_finished_hands()
 
     def _advance_to_next_hand(self):
         self.current_hand_idx += 1
         if self.current_hand_idx < len(self.player_hands):
-            self.current_player_id = self.player_hands[self.current_hand_idx].player_id
+            self.current_player_id = self.current_hand().player_id
         else:
+            self.current_player_id = None
             self.round_finished = True
 
     def _skip_finished_hands(self):
         while not self.round_finished:
-            hand = self.player_hands[self.current_hand_idx]
-            if hand.is_blackjack() or hand.is_busted() or hand.is_done():
+            if self.is_current_hand_finished():
                 self._advance_to_next_hand()
             else:
                 break
@@ -84,13 +85,13 @@ class GameState:
         if self.round_finished:
             return []
         actions: list[Action] = []
-        if self.player_hands[self.current_hand_idx].is_blackjack() or self.player_hands[self.current_hand_idx].is_busted():
+        if self.is_current_hand_finished():
             return []
-        if len(self.player_hands[self.current_hand_idx].cards) == 2:
+        if len(self.current_hand().cards) == 2:
             actions.append(Action.Double)
-            if self.dealer_hand.is_first_Card_ace() and not self.player_hands[self.current_hand_idx].insurance:
+            if self.dealer_hand.is_first_Card_ace() and not self.current_hand().insurance:
                actions.append(Action.Insurance)
-            if self.player_hands[self.current_hand_idx].has_pair():
+            if self.current_hand().has_pair():
                 actions.append(Action.Split)
 
         actions.append(Action.Hit)
