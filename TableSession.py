@@ -4,6 +4,14 @@ from Blackjack_env import Blackjack_env
 from Entitys.Action import Action
 from Player_Account import PlayerAccount
 
+#split? passt
+#check correct insurance payout( dealer has blackjack) passt
+
+#player has blackjack fix
+#player has blackjack and dealer ace (ensure insurance possible)
+#catch wrong input
+#try to debloat
+
 
 class TableSession:
     def __init__(self, player_ids: list[int], initial_balance: float = 1000):
@@ -72,8 +80,9 @@ class TableSession:
 
         # Haupt-Payouts: nur positive Beträge buchen
         for payout in state["payouts"]:
-            if payout["payout"] > 0:
-                self.accounts[payout["player_id"]].deposit(payout["payout"])
+            for amount in payout["payout"]:
+                if amount > 0:
+                    self.accounts[payout["player_id"]].deposit(amount)
 
     def get_balance(self, player_id: int) -> float:
         return self.accounts[player_id].balance
@@ -99,8 +108,9 @@ class TableSession:
         }
 
         for pid in self.env.player_ids:
-            bet = self.initial_bets.get(pid, 0.0)
-            payout = payout_map.get(pid, 0.0)
+            initial_bet = self.initial_bets.get(pid, 0.0)
+            # Default to an empty list instead of 0.0
+            payouts = payout_map.get(pid, []) 
             insurance_payout = insurance_map.get(pid, 0.0)
             balance = self.get_balance(pid)
 
@@ -108,10 +118,15 @@ class TableSession:
             hands = player_state["hands"]
 
             print(f"Player {pid} hands:")
-            for hand in hands:
+            
+            # Iterate through hands and map them to their specific payouts
+            for i, hand in enumerate(hands):
                 cards = ", ".join(hand["cards"])
                 value = hand["value"]
                 hand_bet = hand["bet"]
+                
+                # Safely fetch the corresponding payout for this hand
+                hand_payout = payouts[i] if i < len(payouts) else 0.0
 
                 flags = []
                 if hand["blackjack"]:
@@ -125,39 +140,46 @@ class TableSession:
 
                 flags_str = f" ({', '.join(flags)})" if flags else ""
 
+                # Determine outcome per hand
+                if hand_payout > 0:
+                    if hand_payout == hand_bet:
+                        outcome = "Push"
+                        detail = f"Bet returned: +{hand_payout:.2f}"
+                    else:
+                        profit = hand_payout - hand_bet
+                        outcome = "Win"
+                        detail = (
+                            f"Payout: +{hand_payout:.2f} "
+                            f"(includes returned bet {hand_bet:.2f}, net profit +{profit:.2f})"
+                        )
+                elif hand_payout < 0:
+                    outcome = "Loss"
+                    detail = f"Loss: {hand_payout:.2f}; bet already deducted."
+                else:
+                    outcome = "No result"
+                    detail = "No payout."
+
+                # Print hand details along with its individual outcome
                 print(
                     f"  Hand #{hand['hand_index']}: "
-                    f"[{cards}] (Value: {value}, Bet: {hand_bet:.2f}){flags_str}"
+                    f"[{cards}] (Value: {value}, Bet: {hand_bet:.2f}){flags_str}\n"
+                    f"    -> Result: {outcome} | {detail}"
                 )
 
+            # Insurance logic evaluates at the player level
             took_insurance = any(hand["insurance"] for hand in hands)
-            insurance_cost = 0.5 * bet if took_insurance else 0.0
-
-            if payout > 0:
-                if payout == bet:
-                    outcome = "Push"
-                    detail = f"Bet returned: +{payout:.2f}"
-                else:
-                    profit = payout - bet
-                    outcome = "Win"
-                    detail = (
-                        f"Main payout: +{payout:.2f} "
-                        f"(includes returned bet {bet:.2f}, net profit +{profit:.2f})"
-                    )
-            elif payout < 0:
-                outcome = "Loss"
-                detail = f"Main loss: {payout:.2f}; bet already deducted."
-            else:
-                outcome = "No result"
-                detail = "No main payout."
-
+            insurance_cost = 0.5 * initial_bet if took_insurance else 0.0
+            
+            ins_detail = ""
             if took_insurance:
                 if insurance_payout > 0:
-                    detail += (
-                        f", Insurance payout: +{insurance_payout:.2f} "
-                        f"(insurance cost {insurance_cost:.2f})"
+                    ins_detail = (
+                        f" | Insurance payout: +{insurance_payout:.2f} "
+                        f"(cost {insurance_cost:.2f})"
                     )
                 else:
-                    detail += f", Insurance lost: -{insurance_cost:.2f}"
+                    ins_detail = f" | Insurance lost: -{insurance_cost:.2f}"
 
-            print(f"Result: {outcome} | {detail} | Balance: {balance:.2f}")
+            # Print overall player summary
+            total_payout = sum(payouts)
+            print(f"Overall -> Total Payout: {total_payout:.2f}{ins_detail} | Balance: {balance:.2f}\n")

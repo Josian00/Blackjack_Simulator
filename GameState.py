@@ -172,7 +172,7 @@ class GameState:
         for hand in self.player_hands:
             if hand.insurance:
                 payout_map.setdefault(hand.player_id, 0)
-                payout_map[hand.player_id] += 0.5 * hand.bet
+                payout_map[hand.player_id] += hand.bet
 
         return [
             Payout(player_id=player_id, payout=payout)
@@ -180,7 +180,7 @@ class GameState:
         ]
     
     def evaluateHands(self) -> list[Payout]:
-        payout_map: dict[int, float] = {}
+        payout_map: dict[int, list[float]] = {}
 
         dealer_value = self.dealer_hand.get_value()
         dealer_blackjack = self.dealer_hand.is_blackjack()
@@ -207,9 +207,9 @@ class GameState:
                 hand_payout = -bet
 
             if player_id not in payout_map:
-                payout_map[player_id] = 0
+                payout_map[player_id] = []
 
-            payout_map[player_id] += hand_payout
+            payout_map[player_id].append(hand_payout)
 
         return [Payout(player_id=player_id, payout=payout)
                 for player_id, payout in payout_map.items()]
