@@ -13,6 +13,12 @@ while True:
 
     state = session.start_round({1: bet})
 
+    if session.env.is_finished():
+        print(session.env.get_state_string())
+        session.print_round_result()
+        print("Balances:", session.get_all_balances())
+        continue
+
     while not session.env.is_finished():
         print(session.env.get_state_string())
         print("Possible actions:", session.env.get_possible_action_names())

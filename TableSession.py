@@ -87,6 +87,7 @@ class TableSession:
 
         dealer = state["dealer"]
         print(f"Dealer: {dealer['cards']}  Value: {dealer['value']}")
+        print(f"Cards remaining in deck: {state['deck_remaining']}")
 
         insurance_map = {
             p["player_id"]: p["payout"]
@@ -104,7 +105,32 @@ class TableSession:
             balance = self.get_balance(pid)
 
             player_state = state["players"][pid]
-            took_insurance = any(hand["insurance"] for hand in player_state["hands"])
+            hands = player_state["hands"]
+
+            print(f"Player {pid} hands:")
+            for hand in hands:
+                cards = ", ".join(hand["cards"])
+                value = hand["value"]
+                hand_bet = hand["bet"]
+
+                flags = []
+                if hand["blackjack"]:
+                    flags.append("Blackjack")
+                if hand["busted"]:
+                    flags.append("Busted")
+                if hand["done"]:
+                    flags.append("Done")
+                if hand["insurance"]:
+                    flags.append("Insurance")
+
+                flags_str = f" ({', '.join(flags)})" if flags else ""
+
+                print(
+                    f"  Hand #{hand['hand_index']}: "
+                    f"[{cards}] (Value: {value}, Bet: {hand_bet:.2f}){flags_str}"
+                )
+
+            took_insurance = any(hand["insurance"] for hand in hands)
             insurance_cost = 0.5 * bet if took_insurance else 0.0
 
             if payout > 0:
@@ -134,6 +160,4 @@ class TableSession:
                 else:
                     detail += f", Insurance lost: -{insurance_cost:.2f}"
 
-            print(
-                f"Player {pid}: {outcome} | {detail} | Balance: {balance:.2f}"
-            )
+            print(f"Result: {outcome} | {detail} | Balance: {balance:.2f}")

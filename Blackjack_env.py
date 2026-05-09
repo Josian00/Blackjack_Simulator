@@ -95,6 +95,7 @@ class Blackjack_env:
             "insurance_payouts": [
                 self._payout_to_dict(p) for p in self.last_insurance_payouts
             ],
+            "deck_remaining": len(self.game_state.deck.cards),
         }
 
     def get_state_string(self) -> str:
