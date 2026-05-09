@@ -225,42 +225,7 @@ class GameState:
         self.round_finished = True
         self.current_player_id = None
 
-    def get_state_string(self, beautiful: bool = True) -> str:
-        if not beautiful:
-            # Dein bestehender JSON-Teil bleibt unverändert
-            import json
-            player_hands = []
-            for hand in self.player_hands:
-                player_hands.append({
-                    "player_id": hand.player_id,
-                    "cards": [str(card) for card in hand.cards],
-                    "value": hand.get_value(),
-                    "blackjack": hand.is_blackjack(),
-                    "busted": hand.is_busted(),
-                    "done": hand.is_done(),
-                    "bet": hand.bet,
-                    "insurance": hand.insurance,
-                    "has_active": hand.player_id == self.current_player_id
-                })
-
-            dealer_cards = [str(card) for card in self.dealer_hand.cards] if self.round_finished else (
-                    [str(self.dealer_hand.cards[0])] + ["?"] * (len(self.dealer_hand.cards) - 1)
-            ) if self.dealer_hand.cards else []
-
-            state_dict = {
-                "current_player_id": self.current_player_id,
-                "round_finished": self.round_finished,
-                "current_hand_index": self.current_hand_idx,
-                "player_hands": player_hands,
-                "dealer_hand": {
-                    "cards": dealer_cards,
-                    "value": self.dealer_hand.get_value() if self.round_finished else None,
-                    "blackjack": self.dealer_hand.is_blackjack() if self.round_finished else None,
-                    "busted": self.dealer_hand.is_busted() if self.round_finished else None
-                },
-                "possible_actions": [action.name for action in self.possibleActions()]
-            }
-            return json.dumps(state_dict, indent=2)
+    def get_state_string(self) -> str:
         # beautiful = True ab hier
         state = f"Current Player: {self.current_player_id}\n"
         state += "Round Finished: " + ("Yes" if self.round_finished else "No") + "\n\n"

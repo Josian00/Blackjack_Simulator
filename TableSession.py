@@ -181,5 +181,5 @@ class TableSession:
                     ins_detail = f" | Insurance lost: -{insurance_cost:.2f}"
 
             # Print overall player summary
-            total_payout = sum(payouts)
+            total_payout = sum(payouts) - insurance_cost
             print(f"Overall -> Total Payout: {total_payout:.2f}{ins_detail} | Balance: {balance:.2f}\n")
