@@ -220,9 +220,10 @@ class GameState:
 
             status_str = f" ({', '.join(status)})" if status else ""
 
+            soft_str = "Soft" if hand.is_soft() else "Hard"
             state += (
                 f"Hand #{idx} | Player {hand.player_id}: "
-                f"[{cards_str}] (Value: {value}, Bet: {hand.bet}){status_str}\n"
+                f"[{cards_str}] ({soft_str} {value}, Bet: {hand.bet}){status_str}\n"
             )
 
         state += "\nDealer Hand:\n"
@@ -231,7 +232,12 @@ class GameState:
                 if len(self.dealer_hand.cards) > 1 and not self.round_finished \
                 else [str(card) for card in self.dealer_hand.cards]
             dealer_str = ", ".join(dealer_cards)
-            dealer_value = self.dealer_hand.get_value() if self.round_finished else "?"
+            if self.round_finished:
+                d_soft_str = "Soft " if self.dealer_hand.is_soft() else "Hard "
+                dealer_value = f"{d_soft_str}{self.dealer_hand.get_value()}"
+            else:
+                dealer_value = "?"
+                
             state += f"Dealer: [{dealer_str}] (Value: {dealer_value})"
         else:
             state += "Dealer: No cards"

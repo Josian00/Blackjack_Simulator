@@ -131,6 +131,7 @@ class Blackjack_env:
             "is_active_hand": hand_index == self.game_state.current_hand_idx,
             "cards": [str(card) for card in hand.cards],
             "value": hand.get_value(),
+            "is_soft": hand.is_soft(),
             "bet": hand.bet,
             "insurance": hand.insurance,
             "blackjack": hand.is_blackjack(),
@@ -160,6 +161,7 @@ class Blackjack_env:
         return {
             "cards": visible_cards,
             "value": self.game_state.dealer_hand.get_value() if reveal_all else None,
+            "is_soft": self.game_state.dealer_hand.is_soft() if reveal_all else None,
             "blackjack": self.game_state.dealer_hand.is_blackjack() if reveal_all else None,
             "busted": self.game_state.dealer_hand.is_busted() if reveal_all else None,
             "upcard": str(self.game_state.dealer_hand.cards[0]),
