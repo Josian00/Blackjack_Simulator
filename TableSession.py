@@ -26,7 +26,7 @@ class TableSession:
         self.round_active = True
         return self.env.reset(player_ids=self.env.player_ids, bets=bets)
 
-    def step(self, action: Action | None) -> tuple[dict[str, Any], float, bool, bool, dict[str, Any]]:
+    def step(self, action: Action) -> tuple[dict[str, Any], float, bool, bool, dict[str, Any]]:
         if not self.round_active:
             raise RuntimeError("No active round. Call start_round() first.")
 
@@ -35,7 +35,7 @@ class TableSession:
             raise RuntimeError("No current player available.")
 
         legal_actions = self.get_legal_actions()
-        if action is not None and action not in legal_actions:
+        if action is not Action.Skip and action not in legal_actions:
             raise ValueError(f"Illegal action {action}.")
 
         balance_before = self.get_balance(current_player)
