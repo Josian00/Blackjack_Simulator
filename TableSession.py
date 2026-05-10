@@ -33,6 +33,7 @@ class TableSession:
 
         current_player = self.env.current_player_id
         if current_player is None:
+            self.env.game_state._check_player_phase_end()
             raise RuntimeError("No current player available.")
 
         legal_actions = self.get_legal_actions()

@@ -1,6 +1,6 @@
 from TableSession import TableSession
 
-PLAYER_IDS = [1, 2]
+PLAYER_IDS = [1]
 session = TableSession(PLAYER_IDS, initial_balance=1000)
 
 def prompt_bets() -> dict[int, float]:

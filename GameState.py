@@ -140,6 +140,7 @@ class GameState:
             else:
                 break
         self._check_player_phase_end()
+        
     def possibleActions(self):
         hand = self.current_hand()
         if hand is None or self.phase in (Phase.FINISHED, Phase.DEALER_TURN):
