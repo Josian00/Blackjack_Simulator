@@ -3,7 +3,9 @@ from TableSession import TableSession
 
 #Todo
 #Bugfix when player has a Blackjack.
-session = TableSession(player_ids=[1], initial_balance=1000)
+#fix multiplayer
+
+session = TableSession(player_ids=[1, 2], initial_balance=1000)
 
 while True:
     print("Balance:", session.get_balance(1))
