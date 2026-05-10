@@ -48,22 +48,19 @@ class TableSession:
             self.round_active = False
 
         balance_after = self.get_balance(current_player)
-
-        # 5 variables for gym api
         
-        obs = state
+        obs = None
         
         # reward set as net change in balance
-        reward = 1 if float(balance_after - balance_before) >= 0 else -1
+        reward = 1 if float(balance_after - balance_before) > 0 else -1
+        if float(balance_after - balance_before) == 0:
+            reward = 0
         
         terminated = self.env.is_finished()
         
         truncated = False # no rule for early finish 
         
-        info = {
-            "legal_actions": self.get_legal_action_names(),
-            "player_id": current_player
-        }
+        info = None
 
         # Return the standard tuple
         return obs, reward, terminated, truncated, info
