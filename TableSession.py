@@ -109,13 +109,10 @@ class TableSession:
         current_hand = self.env.game_state.current_hand()
         
         if current_hand:
-            # Mask Insurance (Costs 50% of bet)
             if Action.Insurance in actions and balance < (current_hand.bet / 2):
                 actions.remove(Action.Insurance)
-            # Mask Double (Costs 100% of bet)
             if Action.Double in actions and balance < current_hand.bet:
                 actions.remove(Action.Double)
-            # Mask Split (Costs 100% of bet)
             if Action.Split in actions and balance < current_hand.bet:
                 actions.remove(Action.Split)
                 
