@@ -40,7 +40,7 @@ while True:
         print("Possible actions:", session.get_legal_action_names())
         try:
             obs, reward, term, trunc, info = session.step(prompt_action())
-            print(f"--> Step Reward: {reward}") # Helpful to see the math working!
+            print(f"--> Step Reward: {reward}")
         except Exception as e:
             print("Error:", e)
 
