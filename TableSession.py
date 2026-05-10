@@ -26,6 +26,7 @@ class TableSession:
         self.round_active = True
         return self.env.reset(player_ids=self.env.player_ids, bets=bets)
 
+    #correctly calculate reward
     def step(self, action: Action) -> tuple[dict[str, Any], float, bool, bool, dict[str, Any]]:
         if not self.round_active:
             raise RuntimeError("No active round. Call start_round() first.")

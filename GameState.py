@@ -17,7 +17,8 @@ class GameState:
         self.insurance_hand_idx = 0
 
     def start(self, playerIds : list[int]):
-        self.deck.shuffle()
+        #self.deck.shuffle() if counting etc enabled
+        self.deck = Deck()
         self.player_hands = [Hand(player_id) for player_id in playerIds]
         self.dealer_hand = Hand()
         self.current_hand_idx = 0
