@@ -1,40 +1,46 @@
-from Entitys.Action import Action
 from TableSession import TableSession
 
-#Todo
-#Bugfix when player has a Blackjack.
-#fix multiplayer
+PLAYER_IDS = [1, 2]
+session = TableSession(PLAYER_IDS, initial_balance=1000)
 
-session = TableSession(player_ids=[1, 2], initial_balance=1000)
+def prompt_bets() -> dict[int, float]:
+    bets: dict[int, float] = {}
+    for player_id in PLAYER_IDS:
+        while True:
+            try:
+                amount = float(input(f"Player {player_id} bet (0 quit): "))
+            except ValueError:
+                print("Invalid input")
+                continue
+            if amount == 0:
+                print("Game ended.")
+                exit()
+            if amount > 0:
+                bets[player_id] = amount
+                break
+            print("Bet must be > 0")
+    return bets
+
+
+def prompt_action():
+    choice = input("Your move: ").strip().lower()
+    if choice == "quit":
+        exit()
+    return session.env.parse_action(choice)
+
 
 while True:
-    print("Balance:", session.get_balance(1))
-    bet = float(input("Bet amount (or 0 to quit): "))
-    if bet == 0:
-        break
+    print("\n=== NEW ROUND ===")
+    print("Balances:", session.get_all_balances())
 
-    state = session.start_round({1: bet})
-
-    if session.env.is_finished():
-        print(session.env.get_state_string())
-        session.print_round_result()
-        print("Balances:", session.get_all_balances())
-        continue
+    session.start_round(prompt_bets())
 
     while not session.env.is_finished():
         print(session.env.get_state_string())
-        print("Possible actions:", session.env.get_possible_action_names())
-
-        choice = input("Your move: ").strip().lower()
-        if choice == "quit":
-            exit()
-
-        action = session.env.parse_action(choice)
-        if choice == "skip":
-            action = None
-
+        print("Possible actions:", session.get_legal_action_names())
         try:
-            state = session.step(action)
+            obs, reward, term, trunc, info = session.step(prompt_action())
+            print(f"--> Step Reward: {reward}") # Helpful to see the math working!
         except Exception as e:
             print("Error:", e)
 

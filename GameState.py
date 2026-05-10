@@ -37,17 +37,13 @@ class GameState:
             self._skip_finished_hands()
 
     def current_hand(self) -> Hand | None:
-        if self.round_finished:
-            return None
-        return self.player_hands[self.current_hand_idx]
+        return None if self.round_finished else self.player_hands[self.current_hand_idx]
     
     def is_current_hand_finished(self) -> bool:
         hand = self.current_hand()
-        if hand is None:
-            return True
-        return hand.is_blackjack() or hand.is_busted() or hand.is_done()
+        return hand is None or hand.is_blackjack() or hand.is_busted() or hand.is_done()
 
-    def _do_insurance_action(self, action: Action | None):
+    def _do_insurance_action(self, action: Action):
         if self.round_finished:
             return
 
@@ -55,8 +51,8 @@ class GameState:
 
         if action == Action.Insurance:
             hand.insurance = True
-        elif action is not None:
-            raise ValueError("Only Insurance or None allowed in INSURANCE phase.")
+        elif action is not Action.Skip:
+            raise ValueError("Only Insurance or Skip allowed in INSURANCE phase.")
 
         self.insurance_hand_idx += 1
 
@@ -81,14 +77,13 @@ class GameState:
         else:
             self.current_player_id = self.player_hands[self.insurance_hand_idx].player_id
 
-    def doAction(self, action: Action | None):
-        #Muss in eigene Methode damit die Phase advanced werden kann
+    def doAction(self, action: Action):
         if self.phase == Phase.INSURANCE:
-                self._do_insurance_action(action)
-                return
+            self._do_insurance_action(action)
+            return
         if self.phase == Phase.PLAYER_TURNS:
 
-            if action is None:
+            if action is Action.Skip:
                 self._advance_to_next_hand()
                 self._skip_finished_hands()
                 self._check_player_phase_end()
@@ -124,7 +119,10 @@ class GameState:
 
     def _check_player_phase_end(self):
         if self.round_finished:
-            self.phase = Phase.DEALER_TURN
+            if all(hand.is_blackjack() for hand in self.player_hands):
+                self.phase = Phase.FINISHED
+            else:
+                self.phase = Phase.DEALER_TURN
 
     def _advance_to_next_hand(self):
         self.current_hand_idx += 1
@@ -140,80 +138,51 @@ class GameState:
                 self._advance_to_next_hand()
             else:
                 break
+        self._check_player_phase_end()
     def possibleActions(self):
         hand = self.current_hand()
-        if hand is None:
-            return []
-
-        if self.phase in (Phase.FINISHED, Phase.DEALER_TURN):
-            return []
-
+        if hand is None or self.phase in (Phase.FINISHED, Phase.DEALER_TURN):
+            return [Action.Skip]
         if self.is_current_hand_finished():
-            return []
+            self._advance_to_next_hand()
+            return [Action.Skip]
         if self.phase == Phase.INSURANCE:
-            return [Action.Insurance]
-        actions: list[Action] = []
-        if self.phase == Phase.PLAYER_TURNS:
-            if len(hand.cards) == 2:
-                actions.append(Action.Double)
-                if hand.has_pair():
-                    actions.append(Action.Split)
+            return [Action.Skip, Action.Insurance]
 
-            actions.append(Action.Hit)
-            actions.append(Action.Stand)
+        actions = [Action.Skip, Action.Hit, Action.Stand]
+        if len(hand.cards) == 2:
+            actions.insert(1, Action.Double)
+            if hand.has_pair():
+                actions.append(Action.Split)
         return actions
 
     def payoutInsurance(self) -> list[Payout]:
-        payout_map: dict[int, float] = {}
-
         if not self.dealer_hand.is_blackjack():
             return []
+        return [Payout(player_id=hand.player_id, payout=hand.bet*1.5)
+                for hand in self.player_hands if hand.insurance]
 
-        for hand in self.player_hands:
-            if hand.insurance:
-                payout_map.setdefault(hand.player_id, 0)
-                payout_map[hand.player_id] += hand.bet
-
-        return [
-            Payout(player_id=player_id, payout=payout)
-            for player_id, payout in payout_map.items()
-        ]
-    
     def evaluateHands(self) -> list[Payout]:
-        payout_map: dict[int, list[float]] = {}
-
         dealer_value = self.dealer_hand.get_value()
         dealer_blackjack = self.dealer_hand.is_blackjack()
         dealer_busted = self.dealer_hand.is_busted()
+        payout_map: dict[int, list[float]] = {}
 
         for hand in self.player_hands:
-            player_id = hand.player_id
-            bet = hand.bet
-
             if hand.is_blackjack():
-                if dealer_blackjack:
-                    hand_payout = bet
-                else:
-                    hand_payout = 2.5 * bet
+                amount = hand.bet if dealer_blackjack else 2.5 * hand.bet
             elif hand.is_busted():
-                hand_payout = -bet
-            elif dealer_busted:
-                hand_payout = 2 * bet
+                amount = -hand.bet
+            elif dealer_busted or hand.get_value() > dealer_value:
+                amount = 2 * hand.bet
             elif hand.get_value() == dealer_value:
-                hand_payout = bet
-            elif hand.get_value() > dealer_value:
-                hand_payout = 2 * bet
+                amount = hand.bet
             else:
-                hand_payout = -bet
+                amount = -hand.bet
+            payout_map.setdefault(hand.player_id, []).append(amount)
 
-            if player_id not in payout_map:
-                payout_map[player_id] = []
-
-            payout_map[player_id].append(hand_payout)
-
-        return [Payout(player_id=player_id, payout=payout)
-                for player_id, payout in payout_map.items()]
-
+        return [Payout(player_id=pid, payout=payout)
+                for pid, payout in payout_map.items()]
     def executeDealer(self):
         if self.phase != Phase.DEALER_TURN:
             raise RuntimeError("Dealer can only play in DEALER_TURN phase.")
@@ -242,8 +211,12 @@ class GameState:
                 status.append("Busted")
             if hand.is_done():
                 status.append("Done")
-            if idx == self.current_hand_idx and not self.round_finished:
-                status.append("ACTIVE")
+            if self.phase == Phase.INSURANCE:
+                if idx == self.insurance_hand_idx and not self.round_finished:
+                    status.append("ACTIVE")
+            else:
+                if idx == self.current_hand_idx and not self.round_finished:
+                    status.append("ACTIVE")
 
             status_str = f" ({', '.join(status)})" if status else ""
 

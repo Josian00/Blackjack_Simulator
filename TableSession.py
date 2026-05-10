@@ -4,15 +4,6 @@ from Blackjack_env import Blackjack_env
 from Entitys.Action import Action
 from Player_Account import PlayerAccount
 
-#split? passt
-#check correct insurance payout( dealer has blackjack) passt
-
-#player has blackjack fix
-#player has blackjack and dealer ace (ensure insurance possible)
-#catch wrong input
-#try to debloat
-
-
 class TableSession:
     def __init__(self, player_ids: list[int], initial_balance: float = 1000):
         self.env = Blackjack_env(player_ids)
@@ -35,7 +26,7 @@ class TableSession:
         self.round_active = True
         return self.env.reset(player_ids=self.env.player_ids, bets=bets)
 
-    def step(self, action: Action | None) -> dict[str, Any]:
+    def step(self, action: Action | None) -> tuple[dict[str, Any], float, bool, bool, dict[str, Any]]:
         if not self.round_active:
             raise RuntimeError("No active round. Call start_round() first.")
 
@@ -43,18 +34,42 @@ class TableSession:
         if current_player is None:
             raise RuntimeError("No current player available.")
 
-        self._apply_action_cost(current_player, action)
+        legal_actions = self.get_legal_actions()
+        if action is not None and action not in legal_actions:
+            raise ValueError(f"Illegal action {action}.")
 
+        balance_before = self.get_balance(current_player)
+
+        self._apply_action_cost(current_player, action)
         state = self.env.step(action)
 
         if self.env.is_finished():
             self._settle_payouts(state)
             self.round_active = False
 
-        return state
+        balance_after = self.get_balance(current_player)
 
-    def _apply_action_cost(self, player_id: int, action: Action | None) -> None:
-        if action is None:
+        # 5 variables for gym api
+        
+        obs = state
+        
+        # reward set as net change in balance
+        reward = 1 if float(balance_after - balance_before) >= 0 else -1
+        
+        terminated = self.env.is_finished()
+        
+        truncated = False # no rule for early finish 
+        
+        info = {
+            "legal_actions": self.get_legal_action_names(),
+            "player_id": current_player
+        }
+
+        # Return the standard tuple
+        return obs, reward, terminated, truncated, info
+
+    def _apply_action_cost(self, player_id: int, action: Action) -> None:
+        if action is Action.Skip:
             return
 
         current_hand = self.env.game_state.current_hand()
@@ -62,23 +77,15 @@ class TableSession:
             return
 
         account = self.accounts[player_id]
-
-        if action == Action.Double:
+        if action in (Action.Double, Action.Split):
             account.withdraw(current_hand.bet)
-
-        elif action == Action.Split:
-            account.withdraw(current_hand.bet)
-
         elif action == Action.Insurance:
-            account.withdraw(0.5 * current_hand.bet)
+            account.withdraw(current_hand.bet / 2)
 
     def _settle_payouts(self, state: dict[str, Any]) -> None:
-        # Insurance: nur positive payouts buchen
         for payout in state["insurance_payouts"]:
             if payout["payout"] > 0:
                 self.accounts[payout["player_id"]].deposit(payout["payout"])
-
-        # Haupt-Payouts: nur positive Beträge buchen
         for payout in state["payouts"]:
             for amount in payout["payout"]:
                 if amount > 0:
@@ -89,6 +96,33 @@ class TableSession:
 
     def get_all_balances(self) -> dict[int, float]:
         return {pid: account.balance for pid, account in self.accounts.items()}
+    
+    def get_legal_actions(self) -> list[Action]:
+        """Gets possible actions from env, then filters out unaffordable ones."""
+        actions = self.env.get_possible_actions()
+        current_player = self.env.current_player_id
+        
+        if current_player is None:
+            return actions
+            
+        balance = self.get_balance(current_player)
+        current_hand = self.env.game_state.current_hand()
+        
+        if current_hand:
+            # Mask Insurance (Costs 50% of bet)
+            if Action.Insurance in actions and balance < (current_hand.bet / 2):
+                actions.remove(Action.Insurance)
+            # Mask Double (Costs 100% of bet)
+            if Action.Double in actions and balance < current_hand.bet:
+                actions.remove(Action.Double)
+            # Mask Split (Costs 100% of bet)
+            if Action.Split in actions and balance < current_hand.bet:
+                actions.remove(Action.Split)
+                
+        return actions
+
+    def get_legal_action_names(self) -> list[str]:
+        return [a.name for a in self.get_legal_actions()]
 
     def print_round_result(self) -> None:
         state = self.env.get_state()

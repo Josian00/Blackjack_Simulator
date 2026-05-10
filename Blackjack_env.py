@@ -35,13 +35,13 @@ class Blackjack_env:
 
         return self.get_state()
 
-    def step(self, action: Action | None) -> dict[str, Any]:
+    def step(self, action: Action) -> dict[str, Any]:
         if self.game_state.phase == Phase.FINISHED:
             raise RuntimeError("Round already finished. Call reset().")
 
         legal_actions = self.get_possible_actions()
 
-        if action is not None and action not in legal_actions:
+        if action is not Action.Skip and action not in legal_actions:
             raise ValueError(
                 f"Illegal action {action}. "
                 f"Legal actions: {[a.name for a in legal_actions]}"
@@ -69,7 +69,7 @@ class Blackjack_env:
     def get_possible_action_names(self) -> list[str]:
         return [action.name for action in self.get_possible_actions()]
 
-    def parse_action(self, action_name: str) -> Action | None:
+    def parse_action(self, action_name: str) -> Action:
         normalized = action_name.strip().lower()
         for action in Action:
             if action.name.lower() == normalized:
