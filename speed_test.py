@@ -1,7 +1,9 @@
 from TableSession import TableSession
 import time
 
-PLAYER_IDS = [1]
+
+#quickly skips through rounds to test the speed of the implementation 
+PLAYER_IDS = [1,2,3,4]
 session = TableSession(PLAYER_IDS, initial_balance=1000)
 
 def prompt_bets() -> dict[int, float]:

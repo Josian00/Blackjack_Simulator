@@ -6,7 +6,7 @@ from Entitys.Phase import Phase
 from Entitys.Hand import Hand
 from Entitys.Payout import Payout
 
-
+#creates an environment that the game can be played with
 class Blackjack_env:
     def __init__(self, player_ids: list[int]):
         self.player_ids = list(player_ids)
@@ -80,6 +80,9 @@ class Blackjack_env:
         return self.game_state.phase == Phase.FINISHED
 
     def get_state(self) -> dict[str, Any]:
+        if self.game_state.phase == Phase.FINISHED:
+            self.last_insurance_payouts = self.game_state.payoutInsurance()
+            self.last_payouts = self.game_state.evaluateHands()
         return {
             "phase": self.game_state.phase.name,
             "round_finished": self.game_state.round_finished,

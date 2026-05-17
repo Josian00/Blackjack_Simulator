@@ -1,5 +1,3 @@
-
-
 class PlayerAccount:
     def __init__(self, player_id: int, initial_balance: float = 1000):
         self.player_id = player_id

@@ -1,5 +1,6 @@
 from TableSession import TableSession
 
+#number of players
 PLAYER_IDS = [1]
 session = TableSession(PLAYER_IDS, initial_balance=1000)
 
@@ -36,6 +37,7 @@ while True:
     session.start_round(prompt_bets())
 
     while not session.env.is_finished():
+        print("=========================")
         print(session.env.get_state_string())
         print("Possible actions:", session.get_legal_action_names())
         try:
@@ -44,6 +46,7 @@ while True:
         except Exception as e:
             print("Error:", e)
 
-    print(session.env.get_state_string())
+    #print("=========================")
+    #print(session.env.get_state_string())
     session.print_round_result()
     print("Balances:", session.get_all_balances())

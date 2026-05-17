@@ -4,6 +4,7 @@ from Entitys.Hand import Hand
 from Entitys.Payout import Payout
 from Entitys.Phase import Phase
 
+#main class that handles game logic and keeps track of current state
 
 class GameState:
     def __init__(self):
@@ -17,8 +18,8 @@ class GameState:
         self.insurance_hand_idx = 0
 
     def start(self, playerIds : list[int]):
-        #self.deck.shuffle() if counting etc enabled
-        self.deck = Deck()
+        #self.deck.shuffle()
+        self.deck = Deck() #currently every round has a new deck if the deck should be limited in size logic needs to be implemented to handle the end of a deck 
         self.player_hands = [Hand(player_id) for player_id in playerIds]
         self.dealer_hand = Hand()
         self.current_hand_idx = 0
@@ -26,6 +27,7 @@ class GameState:
         self.current_player_id: int | None = self.player_hands[0].player_id if self.player_hands else None
         self.round_finished = False
 
+        #dealing the first 2 cards
         for _ in range(2):
             for i in range(len(playerIds)):
                 self.player_hands[i].add_card(self.deck.draw())
@@ -44,6 +46,7 @@ class GameState:
         hand = self.current_hand()
         return hand is None or hand.is_blackjack() or hand.is_busted() or hand.is_done()
 
+    #special insurance logic
     def _do_insurance_action(self, action: Action):
         if self.round_finished:
             return
@@ -78,6 +81,7 @@ class GameState:
         else:
             self.current_player_id = self.player_hands[self.insurance_hand_idx].player_id
 
+    #most action logic should be implemented here
     def doAction(self, action: Action):
         if self.phase == Phase.INSURANCE:
             self._do_insurance_action(action)
@@ -140,7 +144,8 @@ class GameState:
             else:
                 break
         self._check_player_phase_end()
-        
+
+    #returns all possible actions according to game rules, additional checks e.g. if enough balance is available is handled later    
     def possibleActions(self):
         hand = self.current_hand()
         if hand is None or self.phase in (Phase.FINISHED, Phase.DEALER_TURN):
@@ -164,27 +169,32 @@ class GameState:
         return [Payout(player_id=hand.player_id, payout=hand.bet*1.5)
                 for hand in self.player_hands if hand.insurance]
 
+    #checks for winning or loosing hand and handles win amount
     def evaluateHands(self) -> list[Payout]:
-        dealer_value = self.dealer_hand.get_value()
-        dealer_blackjack = self.dealer_hand.is_blackjack()
-        dealer_busted = self.dealer_hand.is_busted()
-        payout_map: dict[int, list[float]] = {}
+        if self.phase == Phase.FINISHED:
+            dealer_value = self.dealer_hand.get_value()
+            dealer_blackjack = self.dealer_hand.is_blackjack()
+            dealer_busted = self.dealer_hand.is_busted()
+            payout_map: dict[int, list[float]] = {}
 
-        for hand in self.player_hands:
-            if hand.is_blackjack():
-                amount = hand.bet if dealer_blackjack else 2.5 * hand.bet
-            elif hand.is_busted():
-                amount = -hand.bet
-            elif dealer_busted or hand.get_value() > dealer_value:
-                amount = 2 * hand.bet
-            elif hand.get_value() == dealer_value:
-                amount = hand.bet
-            else:
-                amount = -hand.bet
-            payout_map.setdefault(hand.player_id, []).append(amount)
+            for hand in self.player_hands:
+                if hand.is_blackjack():
+                    amount = hand.bet if dealer_blackjack else 2.5 * hand.bet
+                elif hand.is_busted():
+                    amount = -hand.bet
+                elif dealer_busted or hand.get_value() > dealer_value:
+                    amount = 2 * hand.bet
+                elif hand.get_value() == dealer_value:
+                    amount = hand.bet
+                else:
+                    amount = -hand.bet
+                payout_map.setdefault(hand.player_id, []).append(amount)
 
-        return [Payout(player_id=pid, payout=payout)
-                for pid, payout in payout_map.items()]
+            return [Payout(player_id=pid, payout=payout)
+                    for pid, payout in payout_map.items()]
+        return None
+    
+    #the dealer phase which can be modified depending on house rules
     def executeDealer(self):
         if self.phase != Phase.DEALER_TURN:
             raise RuntimeError("Dealer can only play in DEALER_TURN phase.")
@@ -196,8 +206,8 @@ class GameState:
         self.round_finished = True
         self.current_player_id = None
 
+    #returns a string of the current state
     def get_state_string(self) -> str:
-        # beautiful = True ab hier
         state = f"Current Player: {self.current_player_id}\n"
         state += "Round Finished: " + ("Yes" if self.round_finished else "No") + "\n\n"
 

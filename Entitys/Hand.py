@@ -1,5 +1,6 @@
 from Entitys.Card import Card, Value
 
+#defines hand logic extra checks for special rules could be implemented here and checked in gamestate
 class Hand:
     def __init__(self,player_id = 0,bet = 0,cards=None):
         self.cards: list[Card] = cards if cards is not None else []

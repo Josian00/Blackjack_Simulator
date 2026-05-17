@@ -1,6 +1,7 @@
 from Entitys.Card import Suit, Value, Card
 from random import shuffle
 
+#extend functionality of the deck as needed (shoe etc)
 class Deck():
     def __init__(self):
         self.cards = [Card(value, suit) for suit in Suit for value in Value]

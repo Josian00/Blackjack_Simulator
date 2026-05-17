@@ -4,6 +4,7 @@ from Blackjack_env import Blackjack_env
 from Entitys.Action import Action
 from Player_Account import PlayerAccount
 
+#wraps the blackjack environment with additional functionality (accounts and balances)
 class TableSession:
     def __init__(self, player_ids: list[int], initial_balance: float = 1000):
         self.env = Blackjack_env(player_ids)
@@ -51,9 +52,9 @@ class TableSession:
 
         balance_after = self.get_balance(current_player)
         
-        obs = None
+        obs = None #observation (current state known to agent)
         
-        # reward set as net change in balance
+        # reward should be set here 
         reward = 1 if float(balance_after - balance_before) > 0 else -1
         if float(balance_after - balance_before) == 0:
             reward = 0
@@ -64,7 +65,7 @@ class TableSession:
         
         info = None
 
-        # Return the standard tuple
+        # Return the standard reinforcement learning tuple used in libraries
         return obs, reward, terminated, truncated, info
 
     def _apply_action_cost(self, player_id: int, action: Action) -> None:
@@ -96,6 +97,7 @@ class TableSession:
     def get_all_balances(self) -> dict[int, float]:
         return {pid: account.balance for pid, account in self.accounts.items()}
     
+    #wraps possible actions to return only legal action with respect to current balance
     def get_legal_actions(self) -> list[Action]:
         """Gets possible actions from env, then filters out unaffordable ones."""
         actions = self.env.get_possible_actions()
