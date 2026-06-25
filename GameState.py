@@ -166,7 +166,7 @@ class GameState:
     def payoutInsurance(self) -> list[Payout]:
         if not self.dealer_hand.is_blackjack():
             return []
-        return [Payout(player_id=hand.player_id, payout=hand.bet*1.5)
+        return [Payout(player_id=hand.player_id, payout=hand.bet*1)
                 for hand in self.player_hands if hand.insurance]
 
     #checks for winning or loosing hand and handles win amount

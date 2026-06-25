@@ -1,52 +1,27 @@
-from TableSession import TableSession
+# Import the universal loop
+from Trainer import train_agent
 
-#number of players
-PLAYER_IDS = [1]
-session = TableSession(PLAYER_IDS, initial_balance=1000)
+# Import whatever agents you've built
+from MonteCarloAgent import MonteCarloAgent
+from QLearningAgent import QLearningAgent
 
-def prompt_bets() -> dict[int, float]:
-    bets: dict[int, float] = {}
-    for player_id in PLAYER_IDS:
-        while True:
-            try:
-                amount = float(input(f"Player {player_id} bet (0 quit): "))
-            except ValueError:
-                print("Invalid input")
-                continue
-            if amount == 0:
-                print("Game ended.")
-                exit()
-            if amount > 0:
-                bets[player_id] = amount
-                break
-            print("Bet must be > 0")
-    return bets
-
-
-def prompt_action():
-    choice = input("Your move: ").strip().lower()
-    if choice == "quit":
-        exit()
-    return session.env.parse_action(choice)
-
-
-while True:
-    print("\n=== NEW ROUND ===")
-    print("Balances:", session.get_all_balances())
-
-    session.start_round(prompt_bets())
-
-    while not session.env.is_finished():
-        print("=========================")
-        print(session.env.get_state_string())
-        print("Possible actions:", session.get_legal_action_names())
-        try:
-            obs, reward, term, trunc, info = session.step(prompt_action())
-            print(f"--> Step Reward: {reward}")
-        except Exception as e:
-            print("Error:", e)
-
-    #print("=========================")
-    #print(session.env.get_state_string())
-    session.print_round_result()
-    print("Balances:", session.get_all_balances())
+if __name__ == "__main__":
+    PLAYER_ID = 1
+    
+    # ---------------------------------------------------------
+    # Scenario A: Train a Q-Learning Agent
+    # ---------------------------------------------------------
+    q_agent = QLearningAgent(player_id=PLAYER_ID, epsilon=0.1)
+    
+    # Plug it in!
+    trained_q_agent = train_agent(q_agent, episodes=500000)
+    trained_q_agent.save_policy_image("q_learning_policy.png")
+    
+    # ---------------------------------------------------------
+    # Scenario B: Train a Monte Carlo Agent
+    # ---------------------------------------------------------
+    mc_agent = MonteCarloAgent(player_id=PLAYER_ID, epsilon=0.1)
+    
+    # Plug it in!
+    trained_mc_agent = train_agent(mc_agent, episodes=50000)
+    trained_mc_agent.save_policy_image("monte_carlo_policy.png")
