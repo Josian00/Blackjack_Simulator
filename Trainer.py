@@ -8,40 +8,69 @@ def train_agent(agent, episodes=10000):
     for ep in range(episodes):
         obs, info = session.reset()
         terminated = session.env.is_finished()
-        
-        # State tracking for the loop
         state = agent.extract_state(obs)
 
         while not terminated:
             if session.env.current_player_id == agent.player_id:
                 legal_actions = session.get_legal_actions()
                 action = agent.choose_action(state, legal_actions)
-                
-                # Take the step
                 next_obs, step_reward, terminated, _, info = session.step(action)
-                
-                # Get the new state and actions for the update math
                 next_state = agent.extract_state(next_obs)
                 next_legal_actions = session.get_legal_actions()
                 
-                # 1. Step-by-step learning happens here (Q-Learning uses this)
                 agent.update(state, action, step_reward, next_state, next_legal_actions, terminated)
-                
                 state = next_state
-                
             else:
-                # If it's the dealer's turn or insurance phase, force a skip/stand
                 legal_actions = session.get_legal_actions()
                 action = Action.Skip if Action.Skip in legal_actions else legal_actions[0]
-                
                 next_obs, _, terminated, _, info = session.step(action)
                 state = agent.extract_state(next_obs)
 
-        # Get the final payout for this specific player
         final_reward = info.get("agent_rewards", {}).get(agent.player_id, 0.0)
         
-        # 2. End-of-round learning happens here (Monte Carlo uses this)
+        # Track the final reward for our convergence charts
+        agent.record_reward(final_reward)
         agent.end_episode(final_reward)
 
     print("Training complete!\n")
     return agent
+
+def evaluate_agent(agent, episodes=100000):
+    """
+    Evaluates a trained agent by forcing it to exploit its policy (epsilon = 0).
+    Returns the expected mathematical payout per hand.
+    """
+    original_epsilon = agent.epsilon
+    agent.epsilon = 0.0  # Turn off random exploration
+    
+    session = AgentSession([agent.player_id])
+    total_reward = 0.0
+    
+    print(f"\nEvaluating policy strictly for {episodes} episodes (Epsilon=0.0)...")
+    
+    for ep in range(episodes):
+        obs, info = session.reset()
+        terminated = session.env.is_finished()
+        state = agent.extract_state(obs)
+        
+        while not terminated:
+            if session.env.current_player_id == agent.player_id:
+                legal_actions = session.get_legal_actions()
+                action = agent.choose_action(state, legal_actions)
+                next_obs, _, terminated, _, info = session.step(action)
+                state = agent.extract_state(next_obs)
+            else:
+                legal_actions = session.get_legal_actions()
+                action = Action.Skip if Action.Skip in legal_actions else legal_actions[0]
+                next_obs, _, terminated, _, info = session.step(action)
+                state = agent.extract_state(next_obs)
+                
+        final_reward = info.get("agent_rewards", {}).get(agent.player_id, 0.0)
+        total_reward += final_reward
+        
+    expected_payout = total_reward / episodes
+    agent.epsilon = original_epsilon  # Restore epsilon to its original state
+    
+    print(f"Result: Expected payout per hand: {expected_payout:.4f} units")
+    # Note: A perfect basic strategy usually yields around -0.005 (a 0.5% house edge)
+    return expected_payout
