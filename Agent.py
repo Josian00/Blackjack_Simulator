@@ -193,7 +193,7 @@ class Agent:
         plt.tight_layout()
         plt.savefig("results/"+filename, dpi=300, bbox_inches="tight")
         plt.close()
-        print(f"Saved: {"results/"+filename}")
+        print(f"Saved: results/{filename}")
 
     def _best_plot_action_char(self, state, valid_actions):
         action_chars, _, _, _ = self._get_visual_configs()
