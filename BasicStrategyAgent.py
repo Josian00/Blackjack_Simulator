@@ -25,15 +25,42 @@ class BasicStrategyAgent(Agent):
     - Ignores epsilon/alpha/gamma entirely (no exploration, no learning).
     - Q-table stays empty; save()/load() still work (they just persist an
       empty Q-table + config), included for interface compatibility.
-    - Does not use card counting to deviate from basic strategy by default;
-      set use_counting=True only if you want it to also use a flat bet
-      policy while tracking true_count (betting logic can be extended later).
+    - Play never deviates with the count (fixed Basic Strategy chart).
+    - Betting follows Thorp's Complete Point-Count ramp (see _thorp_bet). This
+      only varies with the count when use_counting=True; with counting off the
+      high-low index the agent sees is always 0, so it flat-bets 1 unit. Set
+      use_counting=True to make it a genuine count-based bettor to benchmark the
+      learned betting agents against.
     """
+
+    # Thorp's Complete Point-Count bet ramp -> Bet action.
+    _BET_ACTIONS = {1: Action.Bet1, 2: Action.Bet2, 3: Action.Bet3,
+                    4: Action.Bet4, 5: Action.Bet5}
 
     def __init__(self, player_id, use_counting=False):
         # epsilon=0 -> never explores randomly, alpha/gamma unused
         super().__init__(player_id=player_id, epsilon=0.0, alpha=0.0, gamma=1.0,
                           use_counting=use_counting)
+
+    def _thorp_bet(self, high_low_index, legal):
+        """
+        Thorp's betting rule from *Beat the Dealer*, ch. 7 ("The Bets"):
+
+            "Bet 1 unit for a high-low index of 2 or less. For a high-low index
+             of 4, bet 2 units. In general, bet half the index in favorable
+             situations; index 6, bet 3; index 8, bet 4; index 10 (or more!)
+             bet 5."  (Capped at 5 units.)
+
+        The high-low index is exactly GameState.true_count = round(points /
+        unseen_cards * 100), which is the value carried in the ("BET", index)
+        state, so `high_low_index` is used directly. Half the index, rounded,
+        clamped to the table's 1..5 unit range.
+        """
+        units = min(5, max(1, round(high_low_index / 2)))
+        action = self._BET_ACTIONS[units]
+        if action in legal:
+            return action
+        return Action.Bet1 if Action.Bet1 in legal else legal[0]
 
     # ------------------------------------------------------------------
     # Core decision logic
@@ -44,9 +71,10 @@ class BasicStrategyAgent(Agent):
         if len(legal) == 1 and legal[0] == Action.Skip:
             return Action.Skip
 
-        # Betting phase: flat bet of 1 unit regardless of count
+        # Betting phase: Thorp's Complete Point-Count bet ramp (flat 1 unit when
+        # use_counting is off, since the index is then always 0).
         if state is not None and state[0] == "BET":
-            return Action.Bet1 if Action.Bet1 in legal else legal[0]
+            return self._thorp_bet(state[1], legal)
 
         # Never take insurance (basic strategy: insurance is a sucker bet)
         if Action.Insurance in legal:

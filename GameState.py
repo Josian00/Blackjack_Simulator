@@ -47,10 +47,14 @@ class GameState:
             self.needs_shuffle = False
 
     def _update_count(self, card):
-        card_str = str(card).upper()
-        if any(rank in card_str for rank in ['TWO', 'THREE', 'FOUR', 'FIVE', 'SIX']):
+        # Hi-Lo: low cards (2-6) +1, tens/aces -1, 7-9 neutral. Use the card's
+        # blackjack value directly -- matching on str(card) is unsafe because the
+        # suit names HEART/DIAMOND/SPADE contain an 'A', which used to count
+        # neutral 7-9s of those suits as -1 and biased every shoe negative.
+        value = card.number_value  # 2-10, or 11 for an Ace
+        if 2 <= value <= 6:
             self.running_count += 1
-        elif any(rank in card_str for rank in ['TEN', 'J', 'Q', 'K', 'A']):
+        elif value >= 10:
             self.running_count -= 1
 
     @property

@@ -49,6 +49,8 @@ def train_agent(
     epsilon_end=0.05,
     decay_fraction=0.8,
     decay_type="exponential",
+    on_checkpoint=None,
+    checkpoint_every=0,
 ):
     """
     Trains a Monte Carlo agent.
@@ -124,6 +126,12 @@ def train_agent(
         # Track the final reward for our convergence charts
         agent.record_reward(sum(final_reward))
         agent.end_episode(final_reward)
+
+        # Optional hook for learning-curve tracking: evaluate/snapshot the agent
+        # every `checkpoint_every` episodes. The callback is responsible for
+        # saving/restoring any global RNG state it disturbs.
+        if on_checkpoint is not None and checkpoint_every and (ep + 1) % checkpoint_every == 0:
+            on_checkpoint(agent, ep + 1)
 
     if use_epsilon_decay:
         agent.epsilon = epsilon_end
