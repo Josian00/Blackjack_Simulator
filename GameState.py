@@ -1,25 +1,97 @@
+import random
 from Entitys.Action import Action
 from Entitys.Deck import Deck
 from Entitys.Hand import Hand
 from Entitys.Payout import Payout
 from Entitys.Phase import Phase
 
-#main class that handles game logic and keeps track of current state
-
+# main class that handles game logic and keeps track of current state
 class GameState:
-    def __init__(self):
+    def __init__(self, num_decks=6, penetration=0.75, use_betting=False):
         self.player_hands: list[Hand] = [Hand()]
         self.dealer_hand: Hand  = Hand()
+        
+        # Preserve the 'deck' attribute exactly as requested
         self.deck = Deck()
+        
+        # Override the deck's draw method so external calls use the counting shoe
+        self.deck.draw = self.draw_card
+        
         self.current_hand_idx = 0
         self.current_player_id: int | None = None
         self.round_finished = False
         self.phase: Phase = Phase.PLAYER_TURNS
         self.insurance_hand_idx = 0
 
+        # Internal variables for continuous shoe and card counting
+        self.num_decks = num_decks
+        self.penetration = penetration
+        self.total_cards = self.num_decks * 52
+        self.reshuffle_threshold = self.total_cards * (1.0 - self.penetration)
+        self._shoe_cards: list = []
+        self.needs_shuffle = True
+        self.running_count = 0
+
+        self.use_betting = use_betting
+
+    # ==========================================
+    # SHOE & COUNTING LOGIC
+    # ==========================================
+    
+    def _generate_shoe(self):
+        """Creates a multi-deck shoe."""
+        shoe = []
+        for _ in range(self.num_decks):
+            temp_deck = Deck()
+            for _ in range(52):
+                card = temp_deck.draw()
+                if card:
+                    shoe.append(card)
+        return shoe
+
+    def shuffle_if_needed(self):
+        if self.needs_shuffle or len(self._shoe_cards) < self.reshuffle_threshold:
+            self._shoe_cards = self._generate_shoe()
+            random.shuffle(self._shoe_cards)
+            self.running_count = 0  
+            self.needs_shuffle = False
+
+    def _update_count(self, card):
+        card_str = str(card).upper()
+        if any(rank in card_str for rank in ['TWO', 'THREE', 'FOUR', 'FIVE', 'SIX']):
+            self.running_count += 1
+        elif any(rank in card_str for rank in ['TEN', 'J', 'Q', 'K', 'A']):
+            self.running_count -= 1
+
+    @property
+    def true_count(self) -> int:
+        """
+        Thorp's Complete Point-Count (High-Low Index).
+        Formula: (Point Total / Total Unseen Cards) * 100
+        """
+        # shoe stores total of unseen cards
+        unseen_cards = len(self._shoe_cards)
+        if unseen_cards == 0: 
+            return 0
+        # calculate as stated in complete point count system
+        return round((self.running_count / unseen_cards) * 100)
+
+    def draw_card(self, hidden=False):
+        if len(self._shoe_cards) == 0:
+            self.needs_shuffle = True
+            self.shuffle_if_needed()
+        card = self._shoe_cards.pop()
+        if not hidden:
+            self._update_count(card)
+        return card
+
+    # ==========================================
+    # CORE GAME FLOW
+    # ==========================================
+
     def start(self, playerIds : list[int]):
-        #self.deck.shuffle()
-        self.deck = Deck() #currently every round has a new deck if the deck should be limited in size logic needs to be implemented to handle the end of a deck 
+        self.shuffle_if_needed()
+        
         self.player_hands = [Hand(player_id) for player_id in playerIds]
         self.dealer_hand = Hand()
         self.current_hand_idx = 0
@@ -27,11 +99,21 @@ class GameState:
         self.current_player_id: int | None = self.player_hands[0].player_id if self.player_hands else None
         self.round_finished = False
 
-        #dealing the first 2 cards
+        if self.use_betting:
+            self.phase = Phase.BETTING
+        else:
+            for hand in self.player_hands:
+                hand.bet = 1
+            self._deal_initial_cards()
+
+    def _deal_initial_cards(self):
         for _ in range(2):
-            for i in range(len(playerIds)):
+            for i in range(len(self.player_hands)):
                 self.player_hands[i].add_card(self.deck.draw())
-            self.dealer_hand.add_card(self.deck.draw())
+            
+            # Hide the dealer's second card from the count
+            is_hidden = len(self.dealer_hand.cards) == 1
+            self.dealer_hand.add_card(self.deck.draw(hidden=is_hidden))
 
         if self.dealer_hand.is_first_Card_ace():
             self.phase = Phase.INSURANCE
@@ -46,7 +128,6 @@ class GameState:
         hand = self.current_hand()
         return hand is None or hand.is_blackjack() or hand.is_busted() or hand.is_done()
 
-    #special insurance logic
     def _do_insurance_action(self, action: Action):
         if self.round_finished:
             return
@@ -81,11 +162,31 @@ class GameState:
         else:
             self.current_player_id = self.player_hands[self.insurance_hand_idx].player_id
 
-    #most action logic should be implemented here
     def doAction(self, action: Action):
+        if self.phase == Phase.BETTING:
+            hand = self.current_hand()
+            if hand is None: return
+
+            if action == Action.Bet1: hand.bet = 1
+            elif action == Action.Bet2: hand.bet = 2
+            elif action == Action.Bet3: hand.bet = 3
+            elif action == Action.Bet4: hand.bet = 4
+            elif action == Action.Bet5: hand.bet = 5
+            else: raise ValueError("Only Bet actions allowed in BETTING phase.")
+            
+            self._advance_to_next_hand()
+            
+            if self.round_finished:
+                self.round_finished = False
+                self.current_hand_idx = 0
+                self.current_player_id = self.player_hands[0].player_id if self.player_hands else None
+                self._deal_initial_cards()
+            return
+
         if self.phase == Phase.INSURANCE:
             self._do_insurance_action(action)
             return
+            
         if self.phase == Phase.PLAYER_TURNS:
 
             if action is Action.Skip:
@@ -105,17 +206,16 @@ class GameState:
                     hand.add_card(self.deck.draw())
                 case Action.Stand:
                     self._advance_to_next_hand()
-
                 case Action.Double:
-                    hand.bet *= 2
+                    hand.bet = hand.bet*2
                     hand.add_card(self.deck.draw())
                     self._advance_to_next_hand()
-
                 case Action.Split:
                     split_card = hand.cards.pop()
                     hand.add_card(self.deck.draw())
                     new_hand = Hand(player_id=hand.player_id,bet=hand.bet, cards=[split_card,self.deck.draw()])
                     self.player_hands.insert(self.current_hand_idx + 1,new_hand)
+            
             self._skip_finished_hands()
             self._check_player_phase_end()
             return
@@ -144,19 +244,21 @@ class GameState:
             else:
                 break
         self._check_player_phase_end()
-
-    #returns all possible actions according to game rules, additional checks e.g. if enough balance is available is handled later    
+  
     def possibleActions(self):
         hand = self.current_hand()
         if hand is None or self.phase in (Phase.FINISHED, Phase.DEALER_TURN):
             return [Action.Skip]
+            
+        if self.phase == Phase.BETTING:
+            return [Action.Bet1, Action.Bet2, Action.Bet3, Action.Bet4, Action.Bet5]
+            
         if self.is_current_hand_finished():
-            self._advance_to_next_hand()
             return [Action.Skip]
         if self.phase == Phase.INSURANCE:
             return [Action.Skip, Action.Insurance]
 
-        actions = [Action.Skip, Action.Hit, Action.Stand]
+        actions = [Action.Hit, Action.Stand]
         if len(hand.cards) == 2:
             actions.insert(1, Action.Double)
             if hand.has_pair():
@@ -166,10 +268,9 @@ class GameState:
     def payoutInsurance(self) -> list[Payout]:
         if not self.dealer_hand.is_blackjack():
             return []
-        return [Payout(player_id=hand.player_id, payout=hand.bet*1)
+        return [Payout(player_id=hand.player_id, payout=hand.bet*1.5)
                 for hand in self.player_hands if hand.insurance]
 
-    #checks for winning or loosing hand and handles win amount
     def evaluateHands(self) -> list[Payout]:
         if self.phase == Phase.FINISHED:
             dealer_value = self.dealer_hand.get_value()
@@ -194,10 +295,12 @@ class GameState:
                     for pid, payout in payout_map.items()]
         return None
     
-    #the dealer phase which can be modified depending on house rules
     def executeDealer(self):
         if self.phase != Phase.DEALER_TURN:
             raise RuntimeError("Dealer can only play in DEALER_TURN phase.")
+
+        if len(self.dealer_hand.cards) > 1:
+            self._update_count(self.dealer_hand.cards[1])
 
         while self.dealer_hand.get_value() < 17:
             self.dealer_hand.add_card(self.deck.draw())
@@ -206,9 +309,9 @@ class GameState:
         self.round_finished = True
         self.current_player_id = None
 
-    #returns a string of the current state
     def get_state_string(self) -> str:
-        state = f"Current Player: {self.current_player_id}\n"
+        state = f"--- True Count: {self.true_count} (Cards Left: {len(self._shoe_cards)}) ---\n"
+        state += f"Current Player: {self.current_player_id}\n"
         state += "Round Finished: " + ("Yes" if self.round_finished else "No") + "\n\n"
 
         state += "Player Hands:\n"
@@ -255,4 +358,3 @@ class GameState:
             state += "Dealer: No cards"
 
         return state
-

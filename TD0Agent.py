@@ -1,9 +1,9 @@
 from Agent import Agent
 
 class TD0Agent(Agent):
-    def __init__(self, player_id, target_policy, alpha=0.1, gamma=1.0):
+    def __init__(self, player_id, target_policy, alpha=0.1, gamma=1.0, use_counting=False):
         # We set epsilon to 0.0 because we are strictly following the target policy
-        super().__init__(player_id=player_id, epsilon=0.0, alpha=alpha, gamma=gamma)
+        super().__init__(player_id=player_id, epsilon=0.0, alpha=alpha, gamma=gamma, use_counting=use_counting)
         self.target_policy = target_policy
 
     def choose_action(self, state, legal_actions):

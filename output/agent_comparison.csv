@@ -1,0 +1,4 @@
+Agent,Episodes,EV_per_hand,House_Edge_%,Std_Dev,SEM,Win_%,Loss_%,Push_%,Win_%_Decisive,Blackjack_%,Bust_%,Avg_Bet,RiskOfRuin_%_100u,Convergence_Delta
+On-Policy MC,500000,-0.0048,0.444,1.1153,0.00158,43.39,47.88,8.73,47.54,5.08,16.59,1.09,28.55,0.0283
+Off-Policy MC,500000,-0.0048,0.446,1.1091,0.00157,43.34,47.69,8.97,47.61,5.14,17.23,1.08,28.8,0.0055
+Basic_Strategy,500000,-0.0002,0.016,1.1661,0.00165,43.42,47.76,8.82,47.62,5.11,16.78,1.11,23.65,N/A

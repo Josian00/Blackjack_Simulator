@@ -8,9 +8,9 @@ from Entitys.Payout import Payout
 
 #creates an environment that the game can be played with
 class Blackjack_env:
-    def __init__(self, player_ids: list[int]):
+    def __init__(self, player_ids: list[int], use_betting=False):
         self.player_ids = list(player_ids)
-        self.game_state = GameState()
+        self.game_state = GameState(use_betting=use_betting)
         self.last_payouts: list[Payout] = []
         self.last_insurance_payouts: list[Payout] = []
 
@@ -85,6 +85,7 @@ class Blackjack_env:
             self.last_payouts = self.game_state.evaluateHands()
         return {
             "phase": self.game_state.phase.name,
+            "true_count": self.game_state.true_count,
             "round_finished": self.game_state.round_finished,
             "current_player_id": self.game_state.current_player_id,
             "current_hand_index": self.game_state.current_hand_idx,
