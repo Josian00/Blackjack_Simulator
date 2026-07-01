@@ -56,7 +56,13 @@ class OffPolicyMonteCarloAgent(Agent):
             # 2. Correct backward loop traversal
             for t in reversed(range(len(history))):
                 state, action, legal_actions = history[t]
-                
+
+                # The greedy target policy and the behaviour probabilities are
+                # defined over the real choices only; Skip is a no-op filler
+                # whose Q stays 0 and would otherwise win the argmax over
+                # losing actions and break the importance-sampling chain.
+                legal_actions = [a for a in legal_actions if a != Action.Skip] or legal_actions
+
                 # If using gamma < 1.0 and rewards were step-based, you'd accumulate here.
                 # Since Blackjack rewards are purely terminal, G remains constant up the chain if gamma=1.0.
                 # If gamma < 1.0, you must track step offsets: G = step_reward + self.gamma * G

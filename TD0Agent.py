@@ -12,7 +12,9 @@ class TD0Agent(Agent):
             return self.target_policy[state]
         return super().choose_action(state, legal_actions)
 
-    def update(self, state, action, reward, next_state, next_legal_actions, terminated):
+    def update(self, state, action, reward, next_state, next_legal_actions, terminated, hand_idx=0):
+        if state is None:
+            return
         self._ensure_state_exists(state, [action])
 
         if terminated or next_state is None:

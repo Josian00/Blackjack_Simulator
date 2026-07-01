@@ -10,13 +10,7 @@ class GameState:
     def __init__(self, num_decks=6, penetration=0.75, use_betting=False):
         self.player_hands: list[Hand] = [Hand()]
         self.dealer_hand: Hand  = Hand()
-        
-        # Preserve the 'deck' attribute exactly as requested
-        self.deck = Deck()
-        
-        # Override the deck's draw method so external calls use the counting shoe
-        self.deck.draw = self.draw_card
-        
+
         self.current_hand_idx = 0
         self.current_player_id: int | None = None
         self.round_finished = False
@@ -39,14 +33,10 @@ class GameState:
     # ==========================================
     
     def _generate_shoe(self):
-        """Creates a multi-deck shoe."""
+        """Creates a multi-deck shoe (one fresh 52-card deck per deck)."""
         shoe = []
         for _ in range(self.num_decks):
-            temp_deck = Deck()
-            for _ in range(52):
-                card = temp_deck.draw()
-                if card:
-                    shoe.append(card)
+            shoe.extend(Deck().cards)
         return shoe
 
     def shuffle_if_needed(self):
@@ -75,6 +65,11 @@ class GameState:
             return 0
         # calculate as stated in complete point count system
         return round((self.running_count / unseen_cards) * 100)
+
+    @property
+    def cards_remaining(self) -> int:
+        """Number of undealt cards left in the shoe."""
+        return len(self._shoe_cards)
 
     def draw_card(self, hidden=False):
         if len(self._shoe_cards) == 0:
@@ -109,11 +104,11 @@ class GameState:
     def _deal_initial_cards(self):
         for _ in range(2):
             for i in range(len(self.player_hands)):
-                self.player_hands[i].add_card(self.deck.draw())
+                self.player_hands[i].add_card(self.draw_card())
             
             # Hide the dealer's second card from the count
             is_hidden = len(self.dealer_hand.cards) == 1
-            self.dealer_hand.add_card(self.deck.draw(hidden=is_hidden))
+            self.dealer_hand.add_card(self.draw_card(hidden=is_hidden))
 
         if self.dealer_hand.is_first_Card_ace():
             self.phase = Phase.INSURANCE
@@ -203,17 +198,17 @@ class GameState:
 
             match action:
                 case Action.Hit:
-                    hand.add_card(self.deck.draw())
+                    hand.add_card(self.draw_card())
                 case Action.Stand:
                     self._advance_to_next_hand()
                 case Action.Double:
                     hand.bet = hand.bet*2
-                    hand.add_card(self.deck.draw())
+                    hand.add_card(self.draw_card())
                     self._advance_to_next_hand()
                 case Action.Split:
                     split_card = hand.cards.pop()
-                    hand.add_card(self.deck.draw())
-                    new_hand = Hand(player_id=hand.player_id,bet=hand.bet, cards=[split_card,self.deck.draw()])
+                    hand.add_card(self.draw_card())
+                    new_hand = Hand(player_id=hand.player_id,bet=hand.bet, cards=[split_card,self.draw_card()])
                     self.player_hands.insert(self.current_hand_idx + 1,new_hand)
             
             self._skip_finished_hands()
@@ -303,7 +298,7 @@ class GameState:
             self._update_count(self.dealer_hand.cards[1])
 
         while self.dealer_hand.get_value() < 17:
-            self.dealer_hand.add_card(self.deck.draw())
+            self.dealer_hand.add_card(self.draw_card())
 
         self.phase = Phase.FINISHED
         self.round_finished = True

@@ -65,7 +65,6 @@ class GameStateTests(unittest.TestCase):
         state = GameState()
         state.phase = Phase.DEALER_TURN
         state.dealer_hand.cards = [Card(Value.SIX, Suit.HEART), Card(Value.NINE, Suit.CLUB)]
-        state.deck = state.deck
 
         state.executeDealer()
         self.assertEqual(state.phase, Phase.FINISHED)

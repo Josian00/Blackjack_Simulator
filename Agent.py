@@ -54,11 +54,19 @@ class Agent:
         """Called by the Trainer at the end of every episode to track convergence."""
         self.reward_history.append(final_reward)
 
+    # Card counts are bucketed into this symmetric range so that (a) the state
+    # space stays finite and (b) the sign of the count is preserved -- an
+    # earlier version clamped to [2, 10], which collapsed every neutral and
+    # negative count to 2 and destroyed the counting signal.
+    COUNT_MIN, COUNT_MAX = -10, 10
+
+    def _clamp_count(self, raw_count):
+        return max(self.COUNT_MIN, min(self.COUNT_MAX, raw_count))
+
     def extract_state(self, obs):
         true_count = 0
         if self.use_counting:
-            raw_count = obs.get("true_count", 0)
-            true_count = max(2, min(10, raw_count))
+            true_count = self._clamp_count(obs.get("true_count", 0))
 
         if obs.get("phase") == "BETTING":
             return ("BET", true_count)
@@ -199,83 +207,47 @@ class Agent:
         best_action = max(filtered_q, key=filtered_q.get)
         return action_chars.get(best_action, " ")
 
-    def save_hard_totals_policy(self, filename="policy_hard_totals.png", target_count=0):
-        action_chars, color_map, dealer_range, dealer_labels = self._get_visual_configs()
-        player_range = list(range(21, 7, -1))
-        valid_actions = {Action.Hit, Action.Stand, Action.Double}
+    def _save_policy_table(self, title_base, filename, rows, valid_actions, target_count):
+        """Render a policy chart. ``rows`` is a list of
+        ``(row_label, player_val, is_soft, can_split)`` describing one table row
+        each; the greedy action is looked up per dealer upcard."""
+        _, color_map, dealer_range, dealer_labels = self._get_visual_configs()
+        count = self._clamp_count(target_count) if self.use_counting else 0
 
         cell_text, cell_colors = [], []
-        for p_val in player_range:
+        for _label, p_val, is_soft, can_split in rows:
             row_text, row_colors = [], []
             for d_val in dealer_range:
-                if self.use_counting:
-                    state = (p_val, d_val, False, False, max(2, min(10, target_count)))
-                else:
-                    state = (p_val, d_val, False, False, 0)
-
+                state = (p_val, d_val, is_soft, can_split, count)
                 char = self._best_plot_action_char(state, valid_actions)
                 row_text.append(char)
                 row_colors.append(color_map.get(char, "#FFFFFF"))
-
             cell_text.append(row_text)
             cell_colors.append(row_colors)
 
-        title = f"Hard Totals (Count: {target_count})" if self.use_counting else "Hard Totals"
-        self._draw_table(title, player_range, dealer_labels, cell_text, cell_colors, filename)
-
-    def save_soft_totals_policy(self, filename="policy_soft_totals.png", target_count=0):
-        action_chars, color_map, dealer_range, dealer_labels = self._get_visual_configs()
-        player_range = list(range(21, 12, -1))
-        row_labels = [f"A,{x-11}" for x in player_range]
-        valid_actions = {Action.Hit, Action.Stand, Action.Double}
-
-        cell_text, cell_colors = [], []
-        for p_val in player_range:
-            row_text, row_colors = [], []
-            for d_val in dealer_range:
-                if self.use_counting:
-                    state = (p_val, d_val, True, False, max(2, min(10, target_count)))
-                else:
-                    state = (p_val, d_val, True, False, 0)
-
-                char = self._best_plot_action_char(state, valid_actions)
-                row_text.append(char)
-                row_colors.append(color_map.get(char, "#FFFFFF"))
-
-            cell_text.append(row_text)
-            cell_colors.append(row_colors)
-
-        title = f"Soft Totals (Count: {target_count})" if self.use_counting else "Soft Totals"
+        title = f"{title_base} (Count: {target_count})" if self.use_counting else title_base
+        row_labels = [row[0] for row in rows]
         self._draw_table(title, row_labels, dealer_labels, cell_text, cell_colors, filename)
 
+    def save_hard_totals_policy(self, filename="policy_hard_totals.png", target_count=0):
+        rows = [(p_val, p_val, False, False) for p_val in range(21, 7, -1)]
+        self._save_policy_table("Hard Totals", filename, rows,
+                                {Action.Hit, Action.Stand, Action.Double}, target_count)
+
+    def save_soft_totals_policy(self, filename="policy_soft_totals.png", target_count=0):
+        rows = [(f"A,{p_val-11}", p_val, True, False) for p_val in range(21, 12, -1)]
+        self._save_policy_table("Soft Totals", filename, rows,
+                                {Action.Hit, Action.Stand, Action.Double}, target_count)
+
     def save_pairs_policy(self, filename="policy_pairs.png", target_count=0):
-        action_chars, color_map, dealer_range, dealer_labels = self._get_visual_configs()
         pair_configs = [
             ("A,A", 12, True), ("10,10", 20, False), ("9,9", 18, False),
             ("8,8", 16, False), ("7,7", 14, False), ("6,6", 12, False),
             ("5,5", 10, False), ("4,4", 8, False), ("3,3", 6, False), ("2,2", 4, False)
         ]
-        row_labels = [cfg[0] for cfg in pair_configs]
-        valid_actions = {Action.Hit, Action.Stand, Action.Double, Action.Split}
-
-        cell_text, cell_colors = [], []
-        for label, p_val, is_soft in pair_configs:
-            row_text, row_colors = [], []
-            for d_val in dealer_range:
-                if self.use_counting:
-                    state = (p_val, d_val, is_soft, True, max(2, min(10, target_count)))
-                else:
-                    state = (p_val, d_val, is_soft, True, 0)
-
-                char = self._best_plot_action_char(state, valid_actions)
-                row_text.append(char)
-                row_colors.append(color_map.get(char, "#FFFFFF"))
-
-            cell_text.append(row_text)
-            cell_colors.append(row_colors)
-
-        title = f"Pairs (Count: {target_count})" if self.use_counting else "Pairs"
-        self._draw_table(title, row_labels, dealer_labels, cell_text, cell_colors, filename)
+        rows = [(label, p_val, is_soft, True) for label, p_val, is_soft in pair_configs]
+        self._save_policy_table("Pairs", filename, rows,
+                                {Action.Hit, Action.Stand, Action.Double, Action.Split}, target_count)
 
     def plot_convergence(self, filename="convergence.png", window_size=1000):
         """Plots the moving average of rewards over time to visualize learning progress."""
@@ -311,11 +283,11 @@ class Agent:
         Shows a range of counts if counting is enabled, otherwise a single bar.
         """
         # If counting is off, the only count the agent ever sees is 0
-        true_counts = list(range(2, 10)) if self.use_counting else [0]
+        true_counts = list(range(self.COUNT_MIN, self.COUNT_MAX + 1)) if self.use_counting else [0]
         bet_amounts = []
 
         for count in true_counts:
-            state = ("BET", count) if self.use_counting else ("BET", 1)
+            state = ("BET", count)
             
             if state in self.Q and self.Q[state]:
                 best_action = max(self.Q[state], key=self.Q[state].get)

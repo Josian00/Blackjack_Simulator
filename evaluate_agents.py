@@ -38,9 +38,9 @@ from Entitys.Action import Action
 # ------------------------------------------------------------------
 AGENTS = [
     # (label,                AgentClass,               pkl filename,                use_betting, use_counting)
-    ("On-Policy MC",         MonteCarloAgent,           "mc_1m_episodes.pkl",        False, False),
+    ("On-Policy MC",         MonteCarloAgent,           "mc_5m_expdecay_episodes.pkl",        False, False),
     #("On-Policy MC + Count", MonteCarloAgent,           "mc_agent_counting.pkl",     False, True),
-    ("Off-Policy MC",        OffPolicyMonteCarloAgent,  "offmc_1m_episodes.pkl",     False, False),
+    ("Off-Policy MC",        OffPolicyMonteCarloAgent,  "offmc_5m_expdecay_episodes.pkl",     False, False),
     #("Off-Policy MC + Bet",  OffPolicyMonteCarloAgent,  "off_policy_agent_bet.pkl",  True,  True),
     ("Basic_Strategy",       BasicStrategyAgent,        None,                        False, False),
 ]
