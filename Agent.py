@@ -64,44 +64,22 @@ class Agent:
         return max(self.COUNT_MIN, min(self.COUNT_MAX, raw_count))
 
     def extract_state(self, obs):
-        true_count = 0
-        if self.use_counting:
-            true_count = self._clamp_count(obs.get("true_count", 0))
+        """Build the tabular state key from the compact rl_observation.
+        (player_value, dealer_upcard_value, is_soft, can_split, count_bucket),
+        or ("BET", count_bucket) in the betting phase, or None when the agent
+        has no active hand."""
+        true_count = self._clamp_count(obs.get("true_count", 0)) if self.use_counting else 0
 
         if obs.get("phase") == "BETTING":
             return ("BET", true_count)
 
-        current_hand_idx = obs.get("current_hand_index", 0)
-        player_data = obs["players"].get(self.player_id)
-        if not player_data:
+        active = obs.get("active")
+        if active is None or active[0] != self.player_id:
             return None
 
-        hand = next(
-            (h for h in player_data["hands"] if h["hand_index"] == current_hand_idx),
-            None
-        )
-        if hand is None:
-            return None
-
-        player_val = hand["value"]
-        is_soft = hand["is_soft"]
-        can_split = hand["has_pair"]
-
-        dealer_upcard_str = obs["dealer"]["upcard"]
-        dealer_val = self._parse_card_value(dealer_upcard_str)
-
+        _player_id, player_val, is_soft, can_split = active
+        dealer_val = obs.get("dealer_upcard_value", 0)
         return (player_val, dealer_val, is_soft, can_split, true_count)
-
-    def _parse_card_value(self, card_str):
-        if not card_str or card_str == "?":
-            return 0
-        name = card_str.split(" of ")[0]
-        mapping = {
-            "TWO": 2, "THREE": 3, "FOUR": 4, "FIVE": 5, "SIX": 6,
-            "SEVEN": 7, "EIGHT": 8, "NINE": 9, "TEN": 10,
-            "J": 10, "Q": 10, "K": 10, "A": 11
-        }
-        return mapping.get(name, 0)
     
     ### save and load an agent 
 

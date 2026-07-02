@@ -2,11 +2,14 @@ from Entitys.Card import Card, Value
 
 #defines hand logic extra checks for special rules could be implemented here and checked in gamestate
 class Hand:
-    def __init__(self,player_id = 0,bet = 0,cards=None):
+    def __init__(self,player_id = 0,bet = 0,cards=None,is_split=False):
         self.cards: list[Card] = cards if cards is not None else []
         self.bet = bet
         self.insurance = False
         self.player_id = player_id
+        # True for the two hands produced by a split. A two-card 21 on such a
+        # hand is an ordinary 21, not a natural blackjack.
+        self.is_split = is_split
 
     def add_card(self, card: Card):
         self.cards.append(card)
@@ -22,7 +25,9 @@ class Hand:
         return total
 
     def is_blackjack(self) -> bool:
-        return len(self.cards) == 2 and self.get_value() == 21
+        # A natural is a two-card 21 dealt on the opening hand only; a two-card
+        # 21 produced by a split (e.g. split aces + a ten) does not count.
+        return len(self.cards) == 2 and self.get_value() == 21 and not self.is_split
     
     def is_done(self) -> bool:
         return self.get_value() == 21

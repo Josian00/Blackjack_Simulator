@@ -8,6 +8,11 @@ class AgentSession:
     """
     A Reinforcement Learning wrapper for the Blackjack environment.
     Uses per-hand terminal rewards for TD and MC agents.
+
+    The observations returned here are the compact, numeric ``rl_observation``
+    (not the verbose human dict from ``env.get_state()``); rewards are read
+    directly off the game objects. Both avoid the per-step allocation/string
+    formatting that dominated training time.
     """
     def __init__(self, player_ids: list[int], use_betting=False):
         self.env = Blackjack_env(player_ids, use_betting=use_betting)
@@ -15,15 +20,15 @@ class AgentSession:
 
     def reset(self) -> tuple[dict[str, Any], dict[str, Any]]:
         bets = {pid: self.base_bet for pid in self.env.player_ids}
-        obs = self.env.reset(player_ids=self.env.player_ids, bets=bets)
+        self.env._reset_core(self.env.player_ids, bets)
 
         if self.env.phase.name == "DEALER_TURN":
             self.env.game_state.executeDealer()
-            obs = self.env.get_state()
 
+        obs = self.env.rl_observation()
         info = {}
         if self.env.is_finished():
-            info["agent_rewards"] = self._calculate_all_net_rewards(obs)
+            info["agent_rewards"] = self._calculate_all_net_rewards()
 
         return obs, info
 
@@ -34,8 +39,8 @@ class AgentSession:
             self.env.game_state.executeDealer()
 
         if self.env.is_finished():
-            obs = self.env.get_state()
-            info = {"agent_rewards": self._calculate_all_net_rewards(obs)}
+            obs = self.env.rl_observation()
+            info = {"agent_rewards": self._calculate_all_net_rewards()}
             return obs, 0.0, True, False, info
 
         current_player = self.env.current_player_id
@@ -48,19 +53,19 @@ class AgentSession:
         if action is not Action.Skip and action not in legal_actions:
             raise ValueError(f"Illegal action {action}.")
 
-        obs = self.env.step(action)
+        self.env._advance(action)
+        obs = self.env.rl_observation()
         terminated = self.env.is_finished()
-        truncated = False
         reward = 0.0
         info = {}
 
         if terminated:
-            all_rewards = self._calculate_all_net_rewards(obs)
+            all_rewards = self._calculate_all_net_rewards()
             player_rewards = all_rewards.get(current_player, [])
             reward = player_rewards[current_hand_idx] if current_hand_idx < len(player_rewards) else 0.0
             info["agent_rewards"] = all_rewards
 
-        return obs, reward, terminated, truncated, info
+        return obs, reward, terminated, False, info
 
     def get_legal_actions(self) -> list[Action]:
         return self.env.get_possible_actions()
@@ -68,30 +73,31 @@ class AgentSession:
     def get_legal_action_names(self) -> list[str]:
         return [a.name for a in self.get_legal_actions()]
 
-    def _calculate_all_net_rewards(self, state: dict[str, Any]) -> dict[int, list[float]]:
-        rewards = {}
-        payouts_by_player = {p["player_id"]: p["payout"] for p in state["payouts"]}
-        insurance_by_player = {p["player_id"]: p["payout"] for p in state["insurance_payouts"]}
+    def _calculate_all_net_rewards(self) -> dict[int, list[float]]:
+        """Per-hand net profit for every player, read straight off the game
+        objects (payouts computed by the env at terminal). Logic matches the
+        old dict-based version exactly."""
+        payouts_by_player = {p.player_id: p.payout for p in self.env.last_payouts}
+        insurance_by_player = {p.player_id: p.payout for p in self.env.last_insurance_payouts}
 
+        hands_by_player: dict[int, list] = {}
+        for hand in self.env.game_state.player_hands:
+            hands_by_player.setdefault(hand.player_id, []).append(hand)
+
+        rewards = {}
         for pid in self.env.player_ids:
             hand_rewards = []
-            player_state = state["players"][pid]
-            hands = player_state["hands"]
-
             payout_list = payouts_by_player.get(pid, [])
             ins_payout = insurance_by_player.get(pid, 0.0)
 
-            for i, hand in enumerate(hands):
+            for i, hand in enumerate(hands_by_player.get(pid, [])):
                 net_reward = 0.0
-                bet = hand["bet"]
+                bet = hand.bet
                 if i < len(payout_list):
                     amount = payout_list[i]
-                    if amount < 0:
-                        net_reward += amount
-                    else:
-                        net_reward += (amount - bet)
+                    net_reward += amount if amount < 0 else (amount - bet)
 
-                if hand["insurance"]:
+                if hand.insurance:
                     net_reward -= (bet / 2.0)
 
                 if i == 0:

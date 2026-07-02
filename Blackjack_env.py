@@ -21,6 +21,16 @@ class Blackjack_env:
             player_ids: list[int] | None = None,
             bets: dict[int, float] | None = None
     ) -> dict[str, Any]:
+        self._reset_core(player_ids, bets)
+        return self.get_state()
+
+    def _reset_core(
+            self,
+            player_ids: list[int] | None = None,
+            bets: dict[int, float] | None = None
+    ) -> None:
+        """Advance-only reset (no observation built). Shared by the human-facing
+        reset() and the fast RL path."""
         if player_ids is not None:
             self.player_ids = list(player_ids)
 
@@ -33,9 +43,13 @@ class Blackjack_env:
                 if hand.player_id in bets:
                     hand.bet = bets[hand.player_id]
 
+    def step(self, action: Action) -> dict[str, Any]:
+        self._advance(action)
         return self.get_state()
 
-    def step(self, action: Action) -> dict[str, Any]:
+    def _advance(self, action: Action) -> None:
+        """Apply one action to the game (no observation built). Shared by the
+        human-facing step() and the fast RL path."""
         if self.game_state.phase == Phase.FINISHED:
             raise RuntimeError("Round already finished. Call reset().")
 
@@ -56,7 +70,36 @@ class Blackjack_env:
             self.last_insurance_payouts = self.game_state.payoutInsurance()
             self.last_payouts = self.game_state.evaluateHands()
 
-        return self.get_state()
+    def rl_observation(self) -> dict[str, Any]:
+        """Compact, allocation-light observation for the RL loop: only the
+        numeric features the agents actually consume, read straight off the game
+        objects (no card->string formatting, no full per-hand/per-player dict,
+        no action-name list). The verbose get_state() is unchanged for humans."""
+        gs = self.game_state
+
+        if gs.phase == Phase.FINISHED:
+            # mirror get_state(): make sure payouts are available at terminal
+            self.last_insurance_payouts = gs.payoutInsurance()
+            self.last_payouts = gs.evaluateHands()
+
+        if gs.phase == Phase.BETTING:
+            return {"phase": "BETTING", "true_count": gs.true_count}
+
+        idx = gs.current_hand_idx
+        active = None
+        if 0 <= idx < len(gs.player_hands):
+            h = gs.player_hands[idx]
+            active = (h.player_id, h.get_value(), h.is_soft(), h.has_pair())
+
+        upcard = gs.dealer_hand.cards[0].number_value if gs.dealer_hand.cards else 0
+        return {
+            "phase": gs.phase.name,
+            "true_count": gs.true_count,
+            "current_hand_index": idx,
+            "current_player_id": gs.current_player_id,
+            "active": active,
+            "dealer_upcard_value": upcard,
+        }
 
     def set_bets(self, bet_dict: dict[int, float]) -> None:
         for hand in self.game_state.player_hands:

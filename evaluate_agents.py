@@ -91,7 +91,7 @@ AGENTS = [
 
 # Evaluation (final-performance table + figures)
 EVAL_EPISODES = 500_000
-EVAL_SEED = 20240501
+EVAL_SEED = 676869
 N_BOOTSTRAP = 5_000
 
 # Learning curves
@@ -191,8 +191,8 @@ def evaluate_returns(agent, episodes, base_seed, use_betting=False, paired=True)
 
         hand_rewards = info.get("agent_rewards", {}).get(agent.player_id, [0.0])
         returns[i] = float(sum(hand_rewards))
-        player_state = obs.get("players", {}).get(agent.player_id)
-        wagered[i] = sum(h["bet"] for h in player_state["hands"]) if player_state else 1.0
+        hands = [h for h in session.env.game_state.player_hands if h.player_id == agent.player_id]
+        wagered[i] = sum(h.bet for h in hands) if hands else 1.0
 
     agent.epsilon, agent.alpha = orig_eps, orig_alpha
     return returns, wagered
@@ -511,8 +511,8 @@ def evaluate_betting(agent, episodes, seed):
 
         hand_rewards = info.get("agent_rewards", {}).get(agent.player_id, [0.0])
         returns[i] = float(sum(hand_rewards))
-        player_state = obs.get("players", {}).get(agent.player_id)
-        wagered[i] = sum(h["bet"] for h in player_state["hands"]) if player_state else 1.0
+        hands = [h for h in session.env.game_state.player_hands if h.player_id == agent.player_id]
+        wagered[i] = sum(h.bet for h in hands) if hands else 1.0
 
     agent.epsilon, agent.alpha = orig_eps, orig_alpha
     return returns, wagered, counts, bets

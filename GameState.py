@@ -211,8 +211,9 @@ class GameState:
                     self._advance_to_next_hand()
                 case Action.Split:
                     split_card = hand.cards.pop()
+                    hand.is_split = True
                     hand.add_card(self.draw_card())
-                    new_hand = Hand(player_id=hand.player_id,bet=hand.bet, cards=[split_card,self.draw_card()])
+                    new_hand = Hand(player_id=hand.player_id,bet=hand.bet, cards=[split_card,self.draw_card()], is_split=True)
                     self.player_hands.insert(self.current_hand_idx + 1,new_hand)
             
             self._skip_finished_hands()

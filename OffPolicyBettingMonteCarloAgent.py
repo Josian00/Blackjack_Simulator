@@ -60,8 +60,10 @@ class OffPolicyBettingMonteCarloAgent(Agent):
                          gamma=gamma, use_counting=use_counting)
         # Fixed play policy: {play_state: {action: q_value}}.
         self.play_policy = play_policy if play_policy is not None else {}
-        # First-visit MC bookkeeping, betting states only.
-        self.returns = {}
+        # First-visit MC bookkeeping, betting states only. Only a visit count is
+        # kept per (state, action); returns are folded into a running mean (O(1)
+        # per update) instead of stored and re-summed (which is O(N^2) overall).
+        self.returns_count = {}
         self.episode_bets = []
 
     # ------------------------------------------------------------------
@@ -145,15 +147,16 @@ class OffPolicyBettingMonteCarloAgent(Agent):
         # with the wager that was chosen.
         total_return = sum(final_rewards)
 
-        visited = []
-        for state_action in self.episode_bets:      # first-visit
-            if state_action not in visited:
-                visited.append(state_action)
-
-        for (state, action) in visited:
-            self.returns.setdefault((state, action), []).append(total_return)
-            samples = self.returns[(state, action)]
-            self.Q.setdefault(state, {})[action] = sum(samples) / len(samples)
+        seen = set()
+        for (state, action) in self.episode_bets:      # first-visit
+            if (state, action) in seen:
+                continue
+            seen.add((state, action))
+            # Incremental sample mean: mean += (x - mean) / n.
+            n = self.returns_count.get((state, action), 0) + 1
+            self.returns_count[(state, action)] = n
+            bucket = self.Q.setdefault(state, {})
+            bucket[action] = bucket.get(action, 0.0) + (total_return - bucket.get(action, 0.0)) / n
 
         self.episode_bets = []
 
@@ -166,7 +169,7 @@ class OffPolicyBettingMonteCarloAgent(Agent):
         data = {
             "Q": self.Q,
             "play_policy": self.play_policy,
-            "returns": self.returns,
+            "returns_count": self.returns_count,
             "reward_history": self.reward_history,
             "use_counting": self.use_counting,
             "epsilon": self.epsilon,
@@ -184,7 +187,7 @@ class OffPolicyBettingMonteCarloAgent(Agent):
             data = pickle.load(f)
         self.Q = data.get("Q", {})
         self.play_policy = data.get("play_policy", self.play_policy)
-        self.returns = data.get("returns", {})
+        self.returns_count = data.get("returns_count", {})
         self.reward_history = data.get("reward_history", [])
         self.use_counting = data.get("use_counting", self.use_counting)
         self.epsilon = data.get("epsilon", self.epsilon)

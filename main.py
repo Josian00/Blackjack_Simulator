@@ -118,19 +118,3 @@ if __name__ == "__main__":
     trained_agent.save(filename="sarsa_1m_episodes.pkl")
 
     expected_value = evaluate_agent(trained_agent, episodes=100000, use_betting=False)
-
-    ### Double Q-Learning ###
-    agent = DoubleQLearningAgent(player_id=PLAYER_ID, epsilon=1, use_counting=False)
-    
-    trained_agent = train_agent(agent, episodes=1000000, use_betting=False, use_epsilon_decay=True, epsilon_start=1, epsilon_end=0.05, decay_fraction=0.8)
-    
-    trained_agent.save_hard_totals_policy("doubleq_hard_totals.png")
-    trained_agent.save_soft_totals_policy("doubleq_soft_totals.png")
-    trained_agent.save_pairs_policy("doubleq_pairs.png")
-    
-    trained_agent.plot_convergence("doubleq_convergence.png", window_size=100000)
-    trained_agent.save_betting_policy("doubleq_betting_policy.png")
-    
-    trained_agent.save(filename="doubleq_1m_episodes.pkl")
-
-    expected_value = evaluate_agent(trained_agent, episodes=100000, use_betting=False)
