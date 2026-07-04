@@ -71,6 +71,8 @@ class Agent:
         true_count = self._clamp_count(obs.get("true_count", 0)) if self.use_counting else 0
 
         if obs.get("phase") == "BETTING":
+            # Betting has a tiny state space, so it keeps the full decimal count
+            # -- this is where a finer/fractional count can actually register.
             return ("BET", true_count)
 
         active = obs.get("active")
@@ -79,7 +81,10 @@ class Agent:
 
         _player_id, player_val, is_soft, can_split = active
         dealer_val = obs.get("dealer_upcard_value", 0)
-        return (player_val, dealer_val, is_soft, can_split, true_count)
+        # The play policy uses coarse integer count buckets so its state space
+        # (and its basic-strategy charts, which are drawn at count 0) stay
+        # manageable; only the bet reacts to the decimal count.
+        return (player_val, dealer_val, is_soft, can_split, round(true_count))
     
     ### save and load an agent 
 
@@ -260,40 +265,59 @@ class Agent:
         Creates a bar chart showing the optimal bet. 
         Shows a range of counts if counting is enabled, otherwise a single bar.
         """
-        # If counting is off, the only count the agent ever sees is 0
-        true_counts = list(range(self.COUNT_MIN, self.COUNT_MAX + 1)) if self.use_counting else [0]
-        bet_amounts = []
+        # Read the count buckets straight from the Q-table so this works whether
+        # the count is integer- or decimal-valued. If counting is off, the only
+        # count the agent ever sees is 0.
+        if self.use_counting:
+            true_counts = sorted(
+                s[1] for s in self.Q
+                if isinstance(s, tuple) and len(s) == 2 and s[0] == "BET"
+            )
+        else:
+            true_counts = [0]
 
+        if not true_counts:
+            print(f"No betting states to plot for {filename}.")
+            return
+
+        bet_amounts = []
         for count in true_counts:
-            state = ("BET", count)
-            
-            if state in self.Q and self.Q[state]:
-                best_action = max(self.Q[state], key=self.Q[state].get)
+            q = self.Q.get(("BET", count), {})
+            if q:
+                best_action = max(q, key=q.get)
                 try:
                     bet_val = int(best_action.name.replace("Bet", "")) if "Bet" in best_action.name else 0
                 except ValueError:
-                    bet_val = 0 
+                    bet_val = 0
                 bet_amounts.append(bet_val)
             else:
                 bet_amounts.append(0)
 
+        # Bar width from the tightest gap so dense decimal buckets don't overlap.
+        gaps = [b - a for a, b in zip(true_counts, true_counts[1:]) if b > a]
+        width = (min(gaps) * 0.9) if gaps else 0.8
+
         plt.figure(figsize=(10, 6))
-        bars = plt.bar(true_counts, bet_amounts, color='#99CCFF', edgecolor='black', zorder=3)
-        
+        bars = plt.bar(true_counts, bet_amounts, width=width,
+                       color='#99CCFF', edgecolor='black', zorder=3)
+
         agent_name = self.__class__.__name__
         title_suffix = "vs True Count" if self.use_counting else "(Flat Betting)"
         plt.title(f"{agent_name}: Optimal Bet Size {title_suffix}", fontsize=14, fontweight="bold")
-        
+
         plt.xlabel("True Count" if self.use_counting else "Default State", fontsize=12)
         plt.ylabel("Bet Amount (Units)", fontsize=12)
-        plt.xticks(true_counts)
+        # Integer ticks even when the counts themselves are decimal.
+        plt.xticks(range(int(min(true_counts)) - 1, int(max(true_counts)) + 2))
         plt.grid(axis='y', linestyle='--', alpha=0.7, zorder=0)
-        
-        for bar in bars:
-            height = bar.get_height()
-            if height > 0:
-                plt.text(bar.get_x() + bar.get_width()/2., height + 0.5,
-                         f'{int(height)}', ha='center', va='bottom', fontweight='bold')
+
+        # Per-bar value labels are only legible for a handful of bars.
+        if len(true_counts) <= 25:
+            for bar in bars:
+                height = bar.get_height()
+                if height > 0:
+                    plt.text(bar.get_x() + bar.get_width()/2., height + 0.5,
+                             f'{int(height)}', ha='center', va='bottom', fontweight='bold')
 
         plt.tight_layout()
         plt.savefig("results/" + filename, dpi=300)

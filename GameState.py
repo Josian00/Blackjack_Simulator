@@ -4,10 +4,16 @@ from Entitys.Deck import Deck
 from Entitys.Hand import Hand
 from Entitys.Payout import Payout
 from Entitys.Phase import Phase
+from TableRules import TableRules
 
 # main class that handles game logic and keeps track of current state
 class GameState:
-    def __init__(self, num_decks=6, penetration=0.75, use_betting=False):
+    def __init__(self, rules: TableRules | None = None, use_betting=False):
+        # Table rules for this session (deck count, penetration, dealer soft-17
+        # behaviour, counting system). Defaults reproduce the original 6-deck,
+        # S17, Hi-Lo game so existing callers (and tests) are unaffected.
+        self.rules = rules if rules is not None else TableRules()
+
         self.player_hands: list[Hand] = [Hand()]
         self.dealer_hand: Hand  = Hand()
 
@@ -18,8 +24,13 @@ class GameState:
         self.insurance_hand_idx = 0
 
         # Internal variables for continuous shoe and card counting
-        self.num_decks = num_decks
-        self.penetration = penetration
+        self.num_decks = self.rules.num_decks
+        self.penetration = self.rules.penetration
+        # Dealer draws on a soft 17 (H17) vs stands on all 17s (S17), and the
+        # {card_value: tag} table used for the running count -- both taken from
+        # the active table rules so an experiment can vary either one.
+        self.dealer_hits_soft_17 = self.rules.dealer_hits_soft_17
+        self.count_values = self.rules.count_values
         self.total_cards = self.num_decks * 52
         self.reshuffle_threshold = self.total_cards * (1.0 - self.penetration)
         self._shoe_cards: list = []
@@ -47,28 +58,30 @@ class GameState:
             self.needs_shuffle = False
 
     def _update_count(self, card):
-        # Hi-Lo: low cards (2-6) +1, tens/aces -1, 7-9 neutral. Use the card's
-        # blackjack value directly -- matching on str(card) is unsafe because the
-        # suit names HEART/DIAMOND/SPADE contain an 'A', which used to count
-        # neutral 7-9s of those suits as -1 and biased every shoe negative.
-        value = card.number_value  # 2-10, or 11 for an Ace
-        if 2 <= value <= 6:
-            self.running_count += 1
-        elif value >= 10:
-            self.running_count -= 1
+        # Add this card's tag under the active point-count system (Hi-Lo by
+        # default; e.g. Wong Halves for a richer, fractional count). Keyed by
+        # the card's blackjack value (2-10, or 11 for an Ace) -- matching on
+        # str(card) is unsafe because the suit names HEART/DIAMOND/SPADE contain
+        # an 'A', which used to count neutral 7-9s of those suits as -1 and
+        # biased every shoe negative.
+        self.running_count += self.count_values.get(card.number_value, 0)
 
     @property
-    def true_count(self) -> int:
+    def true_count(self) -> float:
         """
         Thorp's Complete Point-Count (High-Low Index).
         Formula: (Point Total / Total Unseen Cards) * 100
+
+        Kept to one decimal place: both the running/unseen division and a
+        fractional counting system (e.g. Wong Halves) then survive as a finer
+        count instead of collapsing onto integer buckets.
         """
         # shoe stores total of unseen cards
         unseen_cards = len(self._shoe_cards)
-        if unseen_cards == 0: 
-            return 0
+        if unseen_cards == 0:
+            return 0.0
         # calculate as stated in complete point count system
-        return round((self.running_count / unseen_cards) * 100)
+        return round((self.running_count / unseen_cards) * 100, 1)
 
     @property
     def cards_remaining(self) -> int:
@@ -172,7 +185,7 @@ class GameState:
             elif action == Action.Bet4: hand.bet = 4
             elif action == Action.Bet5: hand.bet = 5
             else: raise ValueError("Only Bet actions allowed in BETTING phase.")
-            
+
             self._advance_to_next_hand()
             
             if self.round_finished:
@@ -295,6 +308,14 @@ class GameState:
                     for pid, payout in payout_map.items()]
         return None
     
+    def _dealer_should_hit(self) -> bool:
+        """Dealer always draws below 17. On a soft 17 it draws only under the
+        H17 rule; otherwise it stands on all 17s (S17)."""
+        value = self.dealer_hand.get_value()
+        if value < 17:
+            return True
+        return value == 17 and self.dealer_hits_soft_17 and self.dealer_hand.is_soft()
+
     def executeDealer(self):
         if self.phase != Phase.DEALER_TURN:
             raise RuntimeError("Dealer can only play in DEALER_TURN phase.")
@@ -302,7 +323,7 @@ class GameState:
         if len(self.dealer_hand.cards) > 1:
             self._update_count(self.dealer_hand.cards[1])
 
-        while self.dealer_hand.get_value() < 17:
+        while self._dealer_should_hit():
             self.dealer_hand.add_card(self.draw_card())
 
         self.phase = Phase.FINISHED

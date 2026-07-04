@@ -14,8 +14,8 @@ class AgentSession:
     directly off the game objects. Both avoid the per-step allocation/string
     formatting that dominated training time.
     """
-    def __init__(self, player_ids: list[int], use_betting=False):
-        self.env = Blackjack_env(player_ids, use_betting=use_betting)
+    def __init__(self, player_ids: list[int], use_betting=False, rules=None):
+        self.env = Blackjack_env(player_ids, use_betting=use_betting, rules=rules)
         self.base_bet = 1.0
 
     def reset(self) -> tuple[dict[str, Any], dict[str, Any]]:

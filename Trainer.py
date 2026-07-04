@@ -44,6 +44,7 @@ def train_agent(
     agent,
     episodes=10000,
     use_betting=False,
+    rules=None,
     use_epsilon_decay=False,
     epsilon_start=1.0,
     epsilon_end=0.05,
@@ -80,7 +81,7 @@ def train_agent(
         (set at construction time) is used for the entire run, preserving
         the original behavior of this function.
     """
-    session = AgentSession([agent.player_id], use_betting=use_betting)
+    session = AgentSession([agent.player_id], use_betting=use_betting, rules=rules)
     print(f"Training {agent.__class__.__name__} for {episodes} episodes...")
 
     if use_epsilon_decay:
@@ -140,10 +141,14 @@ def train_agent(
     return agent
 
 
-def evaluate_agent(agent, episodes=10000, use_betting=False):
+def evaluate_agent(agent, episodes=10000, use_betting=False, rules=None):
     """
     Evaluates a trained agent by forcing it to exploit its policy (epsilon=0).
     Returns the expected payout per episode and the win/loss/draw statistics.
+
+    Pass the same ``rules`` used for training so the agent is measured under the
+    rule variation it learned (e.g. an H17-trained agent evaluated against an
+    H17 dealer).
     """
     # 1. Prepare environment and freeze agent parameters
     original_epsilon = agent.epsilon
@@ -151,7 +156,7 @@ def evaluate_agent(agent, episodes=10000, use_betting=False):
     agent.epsilon = 0.0
     agent.alpha = 0.0
 
-    session = AgentSession([agent.player_id], use_betting=use_betting)
+    session = AgentSession([agent.player_id], use_betting=use_betting, rules=rules)
     total_net_reward = 0.0
     wins = 0
     losses = 0
