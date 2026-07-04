@@ -67,21 +67,20 @@ class GameState:
         self.running_count += self.count_values.get(card.number_value, 0)
 
     @property
-    def true_count(self) -> float:
+    def true_count(self) -> int:
         """
         Thorp's Complete Point-Count (High-Low Index).
         Formula: (Point Total / Total Unseen Cards) * 100
 
-        Kept to one decimal place: both the running/unseen division and a
-        fractional counting system (e.g. Wong Halves) then survive as a finer
-        count instead of collapsing onto integer buckets.
+        Rounded to an integer index (clamped by the agents to [-10, 10]); this
+        is the count all the saved agents were trained on.
         """
         # shoe stores total of unseen cards
         unseen_cards = len(self._shoe_cards)
         if unseen_cards == 0:
-            return 0.0
+            return 0
         # calculate as stated in complete point count system
-        return round((self.running_count / unseen_cards) * 100, 1)
+        return round((self.running_count / unseen_cards) * 100)
 
     @property
     def cards_remaining(self) -> int:

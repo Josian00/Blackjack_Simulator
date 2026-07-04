@@ -52,6 +52,7 @@ from ESarsaAgent import ESarsaAgent
 from QLearningAgent import QLearningAgent
 from DoubleQLearningAgent import DoubleQLearningAgent
 from AgentSession import AgentSession
+from TableRules import TableRules
 from Entitys.Action import Action
 
 
@@ -65,36 +66,41 @@ class AgentSpec:
     pkl: Optional[str] = None              # saved Q-table for the eval/heatmaps
     use_betting: bool = False
     use_counting: bool = False
-    baseline: bool = False                 # ground truth for paired tests / LC
+    baseline: bool = False                 # reference row: skip agreement/delta/LC
+    rules: object = None                   # table rules the agent was trained under
     train_kwargs: dict = field(default_factory=dict)
 
 
 PLAYER_ID = 1
 _DECAY = dict(use_epsilon_decay=True, epsilon_start=1.0, epsilon_end=0.05, decay_fraction=0.8)
 
+# Playing-policy agents, evaluated on identical shoes (CRN). Betting agents are
+# NOT here -- paired CRN reshuffles every hand, which erases the running count;
+# they are evaluated separately in run_betting_comparison() on a continuous shoe.
+# Basic Strategy is the single paired-test baseline. The H17 and 1-deck agents
+# live under different table rules, so they carry their own `rules` (and are
+# marked baseline=True to skip the rule-confounded agreement/delta-vs-Basic).
 AGENTS = [
     AgentSpec("On-Policy MC", lambda: MonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
               pkl="mc_50m_expdecay_episodes.pkl", train_kwargs=_DECAY),
-    AgentSpec("Counting Betting Agent", lambda: OffPolicyBettingMonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
-              pkl="30m_counting_betting_agent.pkl", train_kwargs=_DECAY),
-    AgentSpec("Betting Agent", lambda: OffPolicyBettingMonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
-              pkl="30m_betting_agent.pkl", train_kwargs=_DECAY),
     AgentSpec("Off-Policy MC", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
               pkl="offmc_50m_expdecay_episodes.pkl", train_kwargs=_DECAY),
-    AgentSpec("Off-Policy MC", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
-              pkl="offmc_50m_counting_expdecay_episodes.pkl", train_kwargs=_DECAY),
-    AgentSpec("Off-Policy MC h17", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID),
-              pkl="offmc_h17_episodes.pkl", baseline=True),  
-    AgentSpec("Off-Policy MC 1 Deck", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID),
-              pkl="offmc_1deck_episodes.pkl", baseline=True),        
+    AgentSpec("Off-Policy MC (counting)", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
+              pkl="offmc_50m_counting_expdecay_episodes.pkl", use_counting=True, train_kwargs=_DECAY),
+    AgentSpec("Off-Policy MC H17", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID),
+              pkl="offmc_h17_episodes.pkl", baseline=True,
+              rules=TableRules(dealer_hits_soft_17=True)),
+    AgentSpec("Off-Policy MC 1-Deck", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID),
+              pkl="offmc_1deck_episodes.pkl", baseline=True, use_counting=True,
+              rules=TableRules(num_decks=1)),
     AgentSpec("Basic Strategy", lambda: BasicStrategyAgent(player_id=PLAYER_ID),
               pkl=None, baseline=True),
     AgentSpec("Sarsa", lambda: SarsaAgent(player_id=PLAYER_ID),
-              pkl="sarsa_50m_episodes.pkl", baseline=True),
+              pkl="sarsa_50m_episodes.pkl"),
     AgentSpec("Q-Learning", lambda: QLearningAgent(player_id=PLAYER_ID),
-              pkl="qlearning_50m_episodes.pkl", baseline=True),
+              pkl="qlearning_50m_episodes.pkl"),
     AgentSpec("E-Sarsa", lambda: ESarsaAgent(player_id=PLAYER_ID),
-              pkl="esarsa_50m_episodes.pkl", baseline=True),
+              pkl="esarsa_50m_episodes.pkl"),
 ]
 
 # Evaluation (final-performance table + figures)
@@ -127,13 +133,16 @@ BETTING_AGENTS = [
     AgentSpec("Basic + flat bet",
               lambda: BasicStrategyAgent(player_id=PLAYER_ID, use_counting=False),
               pkl=None, use_betting=True, use_counting=False),
-    AgentSpec("Basic Off-MC + learned bet",
+    # Learned Hi-Lo bettors (integer count, clamped to [-10, 10]). Any whose pkl
+    # isn't present is skipped with a warning, so copying them over from the
+    # other machine is all that's needed to include them.
+    AgentSpec("Off-MC + learned bet",
               lambda: OffPolicyBettingMonteCarloAgent(player_id=PLAYER_ID, use_counting=True),
               pkl="30m_betting_agent.pkl", use_betting=True, use_counting=True),
     AgentSpec("Counting Off-MC + learned bet",
               lambda: OffPolicyBettingMonteCarloAgent(player_id=PLAYER_ID, use_counting=True),
               pkl="30m_counting_betting_agent.pkl", use_betting=True, use_counting=True),
-    AgentSpec("Learned counting Off-MC + learned bet",
+    AgentSpec("100M counting Off-MC + learned bet",
               lambda: OffPolicyBettingMonteCarloAgent(player_id=PLAYER_ID, use_counting=True),
               pkl="offmc_100m_counting_betting_expdecay_episodes.pkl", use_betting=True, use_counting=True),
 ]
@@ -162,7 +171,7 @@ def _save_fig(fig, name):
 # ==========================================================================
 # CORE: Common-Random-Numbers evaluation
 # ==========================================================================
-def evaluate_returns(agent, episodes, base_seed, use_betting=False, paired=True):
+def evaluate_returns(agent, episodes, base_seed, use_betting=False, paired=True, rules=None):
     """
     Greedily play `episodes` rounds and return the per-episode net return series.
 
@@ -178,7 +187,7 @@ def evaluate_returns(agent, episodes, base_seed, use_betting=False, paired=True)
     orig_eps, orig_alpha = agent.epsilon, agent.alpha
     agent.epsilon, agent.alpha = 0.0, 0.0
 
-    session = AgentSession([agent.player_id], use_betting=use_betting)
+    session = AgentSession([agent.player_id], use_betting=use_betting, rules=rules)
     returns = np.empty(episodes, dtype=float)
     wagered = np.empty(episodes, dtype=float)
 
@@ -427,13 +436,13 @@ def _learning_curve_one_seed(spec, train_seed):
     def on_checkpoint(ag, ep):
         rng_state = random.getstate()                 # keep training trajectory intact
         r, _ = evaluate_returns(ag, LC_EVAL_EPISODES, EVAL_SEED,
-                                use_betting=spec.use_betting, paired=paired)
+                                use_betting=spec.use_betting, paired=paired, rules=spec.rules)
         random.setstate(rng_state)
         checkpoints.append((ep, r.mean()))
 
     train_agent(agent, episodes=LC_TOTAL_EPISODES, use_betting=spec.use_betting,
-                on_checkpoint=on_checkpoint, checkpoint_every=LC_CHECKPOINT_EVERY,
-                **spec.train_kwargs)
+                rules=spec.rules, on_checkpoint=on_checkpoint,
+                checkpoint_every=LC_CHECKPOINT_EVERY, **spec.train_kwargs)
     eps, evs = zip(*checkpoints)
     return np.array(eps), np.array(evs)
 
@@ -488,14 +497,14 @@ def plot_bankroll_timelines(bankroll_series, filename="agent_bankroll_timeline")
 # ==========================================================================
 # BETTING COMPARISON: Thorp's ramp vs. the learned bettor
 # ==========================================================================
-def evaluate_betting(agent, episodes, seed):
+def evaluate_betting(agent, episodes, seed, rules=None):
     """Continuous-shoe evaluation (the running count must persist across rounds).
     Returns per-episode net return and total wagered, plus the true count seen at
     the bet and the number of units actually wagered there (for the bet ramp)."""
     orig_eps, orig_alpha = agent.epsilon, agent.alpha
     agent.epsilon, agent.alpha = 0.0, 0.0
 
-    session = AgentSession([agent.player_id], use_betting=True)
+    session = AgentSession([agent.player_id], use_betting=True, rules=rules)
     returns = np.empty(episodes)
     wagered = np.empty(episodes)
     counts = np.full(episodes, np.nan)
@@ -569,7 +578,7 @@ def run_betting_comparison(specs=BETTING_AGENTS, episodes=BETTING_EPISODES, seed
                 continue
 
         print(f"=== {spec.label} ===")
-        r, w, counts, bets = evaluate_betting(agent, episodes, seed)
+        r, w, counts, bets = evaluate_betting(agent, episodes, seed, rules=spec.rules)
 
         mean, lo, hi, _ = mean_ci(r)
         valid = ~np.isnan(counts)
@@ -619,17 +628,28 @@ def load_agent(spec):
 def main():
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     basic = BasicStrategyAgent(player_id=PLAYER_ID)
-    baseline_spec = next(s for s in AGENTS if s.baseline)
+    # The paired significance test is against Basic Strategy specifically -- pick
+    # it by name rather than "first baseline", which used to grab the H17 agent.
+    baseline_spec = next(s for s in AGENTS if s.label == "Basic Strategy")
+
+    # Skip agents whose saved Q-table isn't present so a not-yet-trained agent
+    # doesn't kill the whole run.
+    specs = []
+    for s in AGENTS:
+        if s.pkl is not None and not os.path.exists(os.path.join("results", s.pkl)):
+            print(f"[skip] {s.label}: results/{s.pkl} not found.")
+            continue
+        specs.append(s)
 
     # ---- evaluate every agent on the SAME shoes (CRN) ----
     agents, returns_by_label = [], {}
-    for spec in AGENTS:
+    for spec in specs:
         print(f"\n=== Evaluating {spec.label} ({EVAL_EPISODES:,} paired hands) ===")
         agent = load_agent(spec)
         agents.append((spec, agent))
         paired = not (spec.use_counting or spec.use_betting)
         r, w = evaluate_returns(agent, EVAL_EPISODES, EVAL_SEED,
-                                use_betting=spec.use_betting, paired=paired)
+                                use_betting=spec.use_betting, paired=paired, rules=spec.rules)
         returns_by_label[spec.label] = r
         spec._returns, spec._wagered = r, w
 
