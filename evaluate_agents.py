@@ -74,23 +74,31 @@ _DECAY = dict(use_epsilon_decay=True, epsilon_start=1.0, epsilon_end=0.05, decay
 
 AGENTS = [
     AgentSpec("On-Policy MC", lambda: MonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
-              pkl="mc_1m_expdecay_episodes.pkl", train_kwargs=_DECAY),
+              pkl="mc_50m_expdecay_episodes.pkl", train_kwargs=_DECAY),
+    AgentSpec("Counting Betting Agent", lambda: OffPolicyBettingMonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
+              pkl="30m_counting_betting_agent.pkl", train_kwargs=_DECAY),
+    AgentSpec("Betting Agent", lambda: OffPolicyBettingMonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
+              pkl="30m_betting_agent.pkl", train_kwargs=_DECAY),
     AgentSpec("Off-Policy MC", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
-              pkl="offmc_1m_expdecay_episodes.pkl", train_kwargs=_DECAY),
+              pkl="offmc_50m_expdecay_episodes.pkl", train_kwargs=_DECAY),
+    AgentSpec("Off-Policy MC", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
+              pkl="offmc_50m_counting_expdecay_episodes.pkl", train_kwargs=_DECAY),
+    AgentSpec("Off-Policy MC h17", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID),
+              pkl="offmc_h17_episodes.pkl", baseline=True),  
+    AgentSpec("Off-Policy MC 1 Deck", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID),
+              pkl="offmc_1deck_episodes.pkl", baseline=True),        
     AgentSpec("Basic Strategy", lambda: BasicStrategyAgent(player_id=PLAYER_ID),
               pkl=None, baseline=True),
     AgentSpec("Sarsa", lambda: SarsaAgent(player_id=PLAYER_ID),
-              pkl="sarsa_1m_episodes.pkl", baseline=True),
+              pkl="sarsa_50m_episodes.pkl", baseline=True),
     AgentSpec("Q-Learning", lambda: QLearningAgent(player_id=PLAYER_ID),
-              pkl="qlearning_1m_episodes.pkl", baseline=True),
+              pkl="qlearning_50m_episodes.pkl", baseline=True),
     AgentSpec("E-Sarsa", lambda: ESarsaAgent(player_id=PLAYER_ID),
-              pkl="esarsa_1m_episodes.pkl", baseline=True),
-    # AgentSpec("Double-Q-Learning", lambda: DoubleQLearningAgent(player_id=PLAYER_ID),
-    #           pkl="doubleq_1m_episodes.pkl", baseline=True),
+              pkl="esarsa_50m_episodes.pkl", baseline=True),
 ]
 
 # Evaluation (final-performance table + figures)
-EVAL_EPISODES = 500_000
+EVAL_EPISODES = 1000_000
 EVAL_SEED = 676869
 N_BOOTSTRAP = 5_000
 
@@ -104,13 +112,13 @@ LC_SEEDS = [1, 2, 3]
 BANKROLL_UNITS = 100
 RUIN_HORIZON = 5_000
 RUIN_SIMULATIONS = 2_000
-STARTING_BANKROLL = 500
+STARTING_BANKROLL = 100
 
 # Betting comparison: Thorp's Complete Point-Count bet ramp vs. the learned
 # betting agent (and a flat-betting control). These run on a *continuous* shoe
 # so the running count persists across rounds (a fresh shoe per hand would
 # erase the count). Any agent whose pkl is missing is skipped with a warning.
-BETTING_EPISODES = 500_000
+BETTING_EPISODES = 1000_000
 BETTING_SEED = 676869
 BETTING_AGENTS = [
     AgentSpec("Basic + Thorp bet",
@@ -119,9 +127,15 @@ BETTING_AGENTS = [
     AgentSpec("Basic + flat bet",
               lambda: BasicStrategyAgent(player_id=PLAYER_ID, use_counting=False),
               pkl=None, use_betting=True, use_counting=False),
-    AgentSpec("Learned betting MC",
+    AgentSpec("Basic Off-MC + learned bet",
               lambda: OffPolicyBettingMonteCarloAgent(player_id=PLAYER_ID, use_counting=True),
-              pkl="1m_betting_agent.pkl", use_betting=True, use_counting=True),
+              pkl="30m_betting_agent.pkl", use_betting=True, use_counting=True),
+    AgentSpec("Counting Off-MC + learned bet",
+              lambda: OffPolicyBettingMonteCarloAgent(player_id=PLAYER_ID, use_counting=True),
+              pkl="30m_counting_betting_agent.pkl", use_betting=True, use_counting=True),
+    AgentSpec("Learned counting Off-MC + learned bet",
+              lambda: OffPolicyBettingMonteCarloAgent(player_id=PLAYER_ID, use_counting=True),
+              pkl="offmc_100m_counting_betting_expdecay_episodes.pkl", use_betting=True, use_counting=True),
 ]
 
 OUTPUT_DIR = "evaluation"
@@ -546,6 +560,9 @@ def run_betting_comparison(specs=BETTING_AGENTS, episodes=BETTING_EPISODES, seed
         if spec.pkl is not None:
             try:
                 agent.load(spec.pkl)
+                agent.reward_history = []   # drop the huge training curve; unused here
+                import gc
+                gc.collect()
             except FileNotFoundError:
                 print(f"[skip] {spec.label}: '{spec.pkl}' not found "
                       f"(train & save the betting agent first).")
@@ -588,6 +605,12 @@ def load_agent(spec):
     agent.epsilon, agent.alpha = 0.0, 0.0
     if spec.pkl is not None:
         agent.load(spec.pkl)
+        # The pickled reward_history is the per-episode training curve (~99% of
+        # the file, hundreds of MB) and is never used for evaluation. Drop it
+        # immediately so several loaded agents don't exhaust RAM.
+        agent.reward_history = []
+        import gc
+        gc.collect()
     else:
         print(f"[{spec.label}] deterministic / no saved Q-table needed.")
     return agent
