@@ -116,12 +116,17 @@ class Agent:
     # ==========================================
     # PERSISTENCE
     # ==========================================
-    def _save_payload(self):
+    def _save_payload(self, include_history=False):
         """The dict pickled by ``save``; subclasses extend it to persist any extra
-        state (e.g. the betting agent's attached play policy)."""
+        state (e.g. the betting agent's attached play policy).
+
+        ``reward_history`` is the per-episode training curve -- typically ~99% of
+        the file and never read back (evaluation and reloads discard it, and
+        convergence is plotted in-memory at training time), so it is dropped by
+        default to keep the pickle tiny. Pass ``include_history=True`` to keep it."""
         return {
             'Q': self.Q,
-            'reward_history': self.reward_history,
+            'reward_history': self.reward_history if include_history else [],
             'use_counting': self.use_counting,
             'epsilon': self.epsilon,
             'alpha': self.alpha,
@@ -136,12 +141,14 @@ class Agent:
         self.alpha = data.get('alpha', self.alpha)
         self.gamma = data.get('gamma', self.gamma)
 
-    def save(self, filename="trained_agent.pkl"):
-        """Pickle the agent's memory and configuration into ``results/``."""
+    def save(self, filename="trained_agent.pkl", include_history=False):
+        """Pickle the agent's memory and configuration into ``results/``. The large
+        per-episode ``reward_history`` is omitted unless ``include_history=True``
+        (see ``_save_payload``)."""
         filepath = os.path.join("results", filename)
         os.makedirs(os.path.dirname(filepath), exist_ok=True)
         with open(filepath, 'wb') as f:
-            pickle.dump(self._save_payload(), f)
+            pickle.dump(self._save_payload(include_history), f)
         print(f"[{self.__class__.__name__}] Successfully saved to {filepath}")
 
     def load(self, filename="trained_agent.pkl"):

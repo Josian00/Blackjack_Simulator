@@ -84,12 +84,12 @@ class OffPolicyBettingMonteCarloAgent(Agent):
 
         self.episode_bets = []
 
-    def _save_payload(self):
+    def _save_payload(self, include_history=False):
         return {
             "Q": self.Q,
             "play_policy": self.play_policy,
             "returns_count": self.returns_count,
-            "reward_history": self.reward_history,
+            "reward_history": self.reward_history if include_history else [],
             "use_counting": self.use_counting,
             "use_side_counts": self.use_side_counts,
             "epsilon": self.epsilon,
@@ -106,8 +106,8 @@ class OffPolicyBettingMonteCarloAgent(Agent):
         self.epsilon = data.get("epsilon", self.epsilon)
         self.gamma = data.get("gamma", self.gamma)
 
-    def save(self, filename="betting_agent.pkl"):
-        super().save(filename)
+    def save(self, filename="betting_agent.pkl", include_history=False):
+        super().save(filename, include_history)
 
     def load(self, filename="betting_agent.pkl"):
         super().load(filename)
