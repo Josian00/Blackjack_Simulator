@@ -1,10 +1,17 @@
+"""
+ESarsaAgent.py
+
+Expected SARSA. Instead of bootstrapping off a single sampled next action (plain
+SARSA), it backs up the *expectation* of Q over the next state under the current
+epsilon-greedy policy. Averaging out the choice of next action removes that
+sampling noise, giving a lower-variance update while remaining on-policy. Only
+the bootstrap differs from the base ``TDAgent``.
+"""
+
 from TDAgent import TDAgent
 
 
 class ESarsaAgent(TDAgent):
-    """Expected SARSA: bootstrap off the epsilon-greedy expectation over the
-    next state's actions (lower variance than plain SARSA)."""
-
     def _bootstrap_value(self, next_state, next_actions, history, t):
         q = self.Q[next_state]
         max_q = max(q[a] for a in next_actions)

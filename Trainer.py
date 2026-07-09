@@ -1,27 +1,37 @@
+"""
+Trainer.py
+
+The training and evaluation loop shared by every agent. ``train_agent`` runs the
+episode loop -- reset, drive the agent through the hand, then hand it the terminal
+reward via ``record_reward`` / ``end_episode`` -- with an optional epsilon-decay
+schedule and a checkpoint hook for learning-curve tracking. ``evaluate_agent``
+replays the same loop fully greedily (epsilon = alpha = 0) and reports the
+expected payout per episode plus win/loss/draw counts.
+
+Both build an ``AgentSession`` around the environment and are agnostic to the
+learning algorithm: any ``Agent`` subclass works, so the same driver trains the
+Monte Carlo, TD, off-policy and betting agents.
+"""
 
 from AgentSession import AgentSession
 from Entitys.Action import Action
 from tqdm import tqdm
-import math
 
 
 def _compute_epsilon(episode, total_episodes, epsilon_start, epsilon_end,
                       decay_episodes, decay_type):
     """
-    Computes the epsilon value for the current episode according to the
-    chosen decay schedule.
+    Epsilon for the current episode under the chosen schedule.
 
-    - "linear":      epsilon decreases in a straight line from start to end.
-    - "exponential": epsilon decays geometrically (fast at first, flattens
-                      out later). This tends to work well for large episode
-                      counts (e.g. 10M+) since it spends more total episodes
-                      near the final epsilon, allowing the Q-table to
-                      converge instead of constantly re-exploring.
+    - "linear":      straight line from start to end.
+    - "exponential": geometric decay (fast at first, flattening later). This
+                     works well for large episode counts because it spends most
+                     episodes near the final epsilon, letting the Q-table settle
+                     instead of constantly re-exploring.
 
-    After `decay_episodes`, epsilon is held constant at epsilon_end for the
-    remainder of training, which is important for Monte Carlo control since
-    a fully-greedy tail lets the returns for each (state, action) pair
-    stabilize.
+    After ``decay_episodes`` epsilon is held at ``epsilon_end`` for the rest of
+    training -- a fully-greedy tail matters for Monte Carlo control, where the
+    returns for each (state, action) pair only stabilise under a fixed policy.
     """
     if episode >= decay_episodes:
         return epsilon_end
@@ -54,32 +64,18 @@ def train_agent(
     checkpoint_every=0,
 ):
     """
-    Trains a Monte Carlo agent.
+    Train ``agent`` for ``episodes`` rounds.
 
-    Epsilon decay (optional):
-        When use_epsilon_decay=True, the agent's epsilon is overridden every
-        episode according to a schedule from `epsilon_start` down to
-        `epsilon_end`, reaching epsilon_end after `decay_fraction * episodes`
-        episodes, then holding flat for the remaining episodes.
-
-        Suggested defaults for large runs (e.g. 10,000,000 episodes):
-            epsilon_start   = 1.0    # fully random early on -> broad state coverage
-            epsilon_end     = 0.05   # small residual exploration, or 0.0 for fully greedy tail
-            decay_fraction  = 0.8    # spend 80% of episodes decaying, 20% exploiting/refining
-            decay_type      = "exponential"
-
-        Exponential decay is recommended over linear for long runs because
-        it explores broadly during the first ~10-20% of episodes (where most
-        new states are discovered) and then spends the majority of training
-        time refining Q-values with low, mostly-fixed epsilon -- this matters
-        a lot for Monte Carlo methods since every (state, action) pair needs
-        many revisits under a *stable* policy for its running average return
-        to converge. Constantly changing epsilon late in training would keep
-        shifting the behavior policy and slow convergence.
-
-        If use_epsilon_decay=False (default), the agent's own fixed epsilon
-        (set at construction time) is used for the entire run, preserving
-        the original behavior of this function.
+    With ``use_epsilon_decay=True`` the agent's epsilon is overridden each episode
+    on a schedule from ``epsilon_start`` down to ``epsilon_end``, reaching
+    ``epsilon_end`` after ``decay_fraction * episodes`` episodes and then held flat
+    for the remainder. Exponential decay is recommended for long runs: it explores
+    broadly in the first ~10-20% of episodes (where most new states are
+    discovered), then spends the bulk of training refining Q-values at low, mostly
+    fixed epsilon -- which matters for Monte Carlo methods, where every
+    (state, action) pair needs many revisits under a *stable* policy for its
+    running-average return to converge. With ``use_epsilon_decay=False`` the
+    agent's own fixed epsilon is used throughout.
     """
     session = AgentSession([agent.player_id], use_betting=use_betting, rules=rules)
     print(f"Training {agent.__class__.__name__} for {episodes} episodes...")
@@ -123,13 +119,10 @@ def train_agent(
                 obs = next_obs
 
         final_reward = info.get("agent_rewards", {}).get(agent.player_id, [0, 0])
-
-        # Track the final reward for our convergence charts
         agent.record_reward(sum(final_reward))
         agent.end_episode(final_reward)
 
-        # Optional hook for learning-curve tracking: evaluate/snapshot the agent
-        # every `checkpoint_every` episodes. The callback is responsible for
+        # Optional learning-curve hook: the callback is responsible for
         # saving/restoring any global RNG state it disturbs.
         if on_checkpoint is not None and checkpoint_every and (ep + 1) % checkpoint_every == 0:
             on_checkpoint(agent, ep + 1)
@@ -142,15 +135,6 @@ def train_agent(
 
 
 def evaluate_agent(agent, episodes=10000, use_betting=False, rules=None):
-    """
-    Evaluates a trained agent by forcing it to exploit its policy (epsilon=0).
-    Returns the expected payout per episode and the win/loss/draw statistics.
-
-    Pass the same ``rules`` used for training so the agent is measured under the
-    rule variation it learned (e.g. an H17-trained agent evaluated against an
-    H17 dealer).
-    """
-    # 1. Prepare environment and freeze agent parameters
     original_epsilon = agent.epsilon
     original_alpha = agent.alpha
     agent.epsilon = 0.0
@@ -170,19 +154,16 @@ def evaluate_agent(agent, episodes=10000, use_betting=False, rules=None):
         state = agent.extract_state(obs)
 
         while not terminated:
-            # Legal actions are retrieved from the environment state
             legal_actions = session.get_legal_actions()
 
             if session.env.current_player_id == agent.player_id:
                 action = agent.choose_action(state, legal_actions)
             else:
-                # Default behavior for non-agent turns
                 action = Action.Skip if Action.Skip in legal_actions else legal_actions[0]
 
             obs, _, terminated, _, info = session.step(action)
             state = agent.extract_state(obs)
 
-        # 2. Accumulate rewards and track outcomes using the fixed list logic
         final_rewards_list = info.get("agent_rewards", {}).get(agent.player_id, [0.0])
         episode_total = sum(final_rewards_list)
         total_net_reward += episode_total
@@ -194,11 +175,9 @@ def evaluate_agent(agent, episodes=10000, use_betting=False, rules=None):
         else:
             draws += 1
 
-    # 3. Restore agent parameters
     agent.epsilon = original_epsilon
     agent.alpha = original_alpha
 
-    # 4. Calculate and print stats
     expected_payout = total_net_reward / episodes
     decisive_games = wins + losses
     win_rate = (wins / decisive_games * 100) if decisive_games > 0 else 0.0

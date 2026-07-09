@@ -9,7 +9,6 @@ from OffPolicyBettingMonteCarloAgent import OffPolicyBettingMonteCarloAgent
 from ESarsaAgent import ESarsaAgent
 from SarsaAgent import SarsaAgent
 from DoubleQLearningAgent import DoubleQLearningAgent
-from TD0Agent import TD0Agent
 
 if __name__ == "__main__":
     PLAYER_ID = 1

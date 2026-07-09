@@ -1,3 +1,17 @@
+"""
+AgentSession.py
+
+Thin reinforcement-learning wrapper around ``Blackjack_env``. It exposes the
+usual ``reset`` / ``step`` / ``get_legal_actions`` loop the Trainer and evaluators
+drive, and hands out per-hand terminal rewards suited to the TD and Monte Carlo
+agents.
+
+Unlike ``env.get_state()`` (a verbose human-readable dict), the observations here
+are the compact numeric ``rl_observation`` and rewards are read straight off the
+game objects. Both avoid the per-step allocation and string formatting that
+otherwise dominated training time at tens of millions of episodes.
+"""
+
 from typing import Any
 
 from Blackjack_env import Blackjack_env
@@ -5,15 +19,6 @@ from Entitys.Action import Action
 
 
 class AgentSession:
-    """
-    A Reinforcement Learning wrapper for the Blackjack environment.
-    Uses per-hand terminal rewards for TD and MC agents.
-
-    The observations returned here are the compact, numeric ``rl_observation``
-    (not the verbose human dict from ``env.get_state()``); rewards are read
-    directly off the game objects. Both avoid the per-step allocation/string
-    formatting that dominated training time.
-    """
     def __init__(self, player_ids: list[int], use_betting=False, rules=None):
         self.env = Blackjack_env(player_ids, use_betting=use_betting, rules=rules)
         self.base_bet = 1.0
@@ -75,8 +80,7 @@ class AgentSession:
 
     def _calculate_all_net_rewards(self) -> dict[int, list[float]]:
         """Per-hand net profit for every player, read straight off the game
-        objects (payouts computed by the env at terminal). Logic matches the
-        old dict-based version exactly."""
+        objects (the env computes payouts at the terminal state)."""
         payouts_by_player = {p.player_id: p.payout for p in self.env.last_payouts}
         insurance_by_player = {p.player_id: p.payout for p in self.env.last_insurance_payouts}
 

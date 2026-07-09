@@ -1,0 +1,13 @@
+\begin{tabular}{lrrrrrrlrrlll}
+\toprule
+Agent & N & EV/hand & EV_CI_low & EV_CI_high & House_Edge_% & SD & N0_hands & RoR_% & Agreement_% & Delta_vs_Basic & Delta_CI & p_value \\
+\midrule
+On-Policy MC & 500000 & -0.0051 & -0.0082 & -0.0019 & 0.4530 & 1.1440 & n/a & 31.6000 & 80.0000 & -0.0074 & [-0.0089, -0.0059] & 9.20e-22 \\
+Off-Policy MC & 500000 & -0.0045 & -0.0076 & -0.0015 & 0.4190 & 1.0920 & n/a & 29.3000 & 81.0000 & -0.0068 & [-0.0081, -0.0056] & 1.57e-25 \\
+Basic Strategy & 500000 & 0.0023 & -0.0009 & 0.0056 & -0.2030 & 1.1680 & 253645 & 19.3000 & 100.0000 & ref & ref & ref \\
+Sarsa & 500000 & -0.0053 & -0.0085 & -0.0021 & 0.4720 & 1.1590 & n/a & 32.5000 & 100.0000 & ref & ref & ref \\
+Q-Learning & 500000 & -0.0052 & -0.0082 & -0.0022 & 0.4790 & 1.0860 & n/a & 29.6000 & 100.0000 & ref & ref & ref \\
+E-Sarsa & 500000 & -0.0092 & -0.0124 & -0.0061 & 0.8310 & 1.1350 & n/a & 39.9000 & 100.0000 & ref & ref & ref \\
+Double-Q-Learning & 500000 & -0.4288 & -0.4325 & -0.4251 & 32.1350 & 1.3390 & n/a & 100.0000 & 100.0000 & ref & ref & ref \\
+\bottomrule
+\end{tabular}

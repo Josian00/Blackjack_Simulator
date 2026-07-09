@@ -27,6 +27,7 @@ Usage:
 """
 
 import os
+import gc
 import math
 import random
 from dataclasses import dataclass, field
@@ -81,26 +82,26 @@ _DECAY = dict(use_epsilon_decay=True, epsilon_start=1.0, epsilon_end=0.05, decay
 # live under different table rules, so they carry their own `rules` (and are
 # marked baseline=True to skip the rule-confounded agreement/delta-vs-Basic).
 AGENTS = [
-    AgentSpec("On-Policy MC", lambda: MonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
-              pkl="mc_50m_expdecay_episodes.pkl", train_kwargs=_DECAY),
-    AgentSpec("Off-Policy MC", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
-              pkl="offmc_50m_expdecay_episodes.pkl", train_kwargs=_DECAY),
-    AgentSpec("Off-Policy MC (counting)", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
-              pkl="offmc_50m_counting_expdecay_episodes.pkl", use_counting=True, train_kwargs=_DECAY),
-    AgentSpec("Off-Policy MC H17", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID),
-              pkl="offmc_h17_episodes.pkl", baseline=True,
-              rules=TableRules(dealer_hits_soft_17=True)),
-    AgentSpec("Off-Policy MC 1-Deck", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID),
-              pkl="offmc_1deck_episodes.pkl", baseline=True, use_counting=True,
-              rules=TableRules(num_decks=1)),
     AgentSpec("Basic Strategy", lambda: BasicStrategyAgent(player_id=PLAYER_ID),
               pkl=None, baseline=True),
-    AgentSpec("Sarsa", lambda: SarsaAgent(player_id=PLAYER_ID),
-              pkl="sarsa_50m_episodes.pkl"),
-    AgentSpec("Q-Learning", lambda: QLearningAgent(player_id=PLAYER_ID),
-              pkl="qlearning_50m_episodes.pkl"),
-    AgentSpec("E-Sarsa", lambda: ESarsaAgent(player_id=PLAYER_ID),
-              pkl="esarsa_50m_episodes.pkl"),
+    AgentSpec("MC", lambda: MonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
+              pkl="mc_50m_expdecay_episodes.pkl", train_kwargs=_DECAY),
+    AgentSpec("Off-MC", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
+              pkl="offmc_50m_expdecay_episodes.pkl", train_kwargs=_DECAY),
+    AgentSpec("Sarsa", lambda: SarsaAgent(player_id=PLAYER_ID, epsilon=1.0),
+              pkl="sarsa_50m_episodes.pkl", train_kwargs=_DECAY),
+    AgentSpec("Q-Learning", lambda: QLearningAgent(player_id=PLAYER_ID, epsilon=1.0),
+              pkl="qlearning_50m_episodes.pkl", train_kwargs=_DECAY),
+    AgentSpec("E-Sarsa", lambda: ESarsaAgent(player_id=PLAYER_ID, epsilon=1.0),
+              pkl="esarsa_50m_episodes.pkl", train_kwargs=_DECAY),
+    AgentSpec("Off-MC + counting", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID, epsilon=1.0),
+              pkl="offmc_50m_counting_expdecay_episodes.pkl", use_counting=True, train_kwargs=_DECAY),
+    AgentSpec("Off-MC H17", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID),
+              pkl="100m_offmc_h17_episodes.pkl", baseline=True,
+              rules=TableRules(dealer_hits_soft_17=True)),
+    AgentSpec("Off-MC 1-Deck", lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID),
+              pkl="100m_offmc_1deck_episodes.pkl", baseline=True, use_counting=True,
+              rules=TableRules(num_decks=1)),
 ]
 
 # Evaluation (final-performance table + figures)
@@ -110,9 +111,9 @@ N_BOOTSTRAP = 5_000
 
 # Learning curves
 LC_TOTAL_EPISODES = 1_000_000
-LC_CHECKPOINT_EVERY = 100_000
-LC_EVAL_EPISODES = 50_000
-LC_SEEDS = [1, 2, 3]
+LC_CHECKPOINT_EVERY = 100_00
+LC_EVAL_EPISODES = 500_000
+LC_SEEDS = [67, 68, 69]
 
 # Risk / bankroll
 BANKROLL_UNITS = 100
@@ -142,12 +143,15 @@ BETTING_AGENTS = [
     AgentSpec("Counting Off-MC + learned bet",
               lambda: OffPolicyBettingMonteCarloAgent(player_id=PLAYER_ID, use_counting=True),
               pkl="30m_counting_betting_agent.pkl", use_betting=True, use_counting=True),
-    AgentSpec("100M counting Off-MC + learned bet",
-              lambda: OffPolicyBettingMonteCarloAgent(player_id=PLAYER_ID, use_counting=True),
+    AgentSpec("Off-MC + learned count and bet",
+              lambda: OffPolicyMonteCarloAgent(player_id=PLAYER_ID, use_counting=True),
               pkl="offmc_100m_counting_betting_expdecay_episodes.pkl", use_betting=True, use_counting=True),
+    AgentSpec("Off-MC + sidecount and bet",
+              lambda: OffPolicyBettingMonteCarloAgent(player_id=PLAYER_ID, use_counting=True),
+              pkl="sidecount_betting_agent.pkl", use_betting=True, use_counting=True),
 ]
 
-OUTPUT_DIR = "evaluation"
+OUTPUT_DIR = "evaluationtest3"
 
 # Colorblind-safe palette (Wong 2011) + clean, paper-ish styling.
 PALETTE = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9"]
@@ -322,22 +326,36 @@ def policy_agreement(agent, basic, target_count=0):
     return (match / visited if visited else float("nan")), visited
 
 
-def plot_deviation_heatmaps(specs_agents, filename="agent_policy_deviation", target_count=0):
-    """One column per agent, three stacked panels (hard / soft / pairs). Cells are
-    green where the agent matches Basic Strategy, red where it deviates (labelled
-    agent->optimal), grey where the state was never visited."""
+def plot_deviation_heatmaps(specs_agents, filename="agent_policy_deviation", target_count=0,
+                            ncols=2, cell_fontsize=11):
+    """Each agent is shown as its own hard/soft/pairs block (green = matches Basic
+    Strategy, red = deviation agent->optimal, grey/· = never visited). The agents
+    are laid out in an `ncols`-wide grid (default 2) instead of one long row, so
+    the figure fits a paper page; `cell_fontsize` sizes the in-cell action text."""
     basic = BasicStrategyAgent(player_id=PLAYER_ID)
     kinds = ["hard", "soft", "pairs"]
-    n = len(specs_agents)
+    kind_rows = {"hard": 13, "soft": 8, "pairs": 10}          # panel heights
+    cat_label = {"hard": "Hard", "soft": "Soft", "pairs": "Pairs"}
     cmap = ListedColormap(["#CDEAD4", "#F4A79B", "#E0E0E0"])  # match / deviate / unvisited
 
-    fig, axes = plt.subplots(len(kinds), n, figsize=(1.9 * n * len(_DEALERS) / 3.2, 11),
-                             squeeze=False)
+    n = len(specs_agents)
+    n_arows = math.ceil(n / ncols)                            # rows of agent-blocks
+    height_ratios = [kind_rows[k] for _ in range(n_arows) for k in kinds]
 
-    for col, (label, agent) in enumerate(specs_agents):
+    fig, axes = plt.subplots(
+        3 * n_arows, ncols,
+        figsize=(6.2 * ncols, 0.2 * sum(height_ratios) + 1.1 * n_arows),
+        gridspec_kw={"height_ratios": height_ratios}, squeeze=False,
+    )
+
+    used = set()
+    for idx, (label, agent) in enumerate(specs_agents):
+        arow, acol = divmod(idx, ncols)
         agree, _ = policy_agreement(agent, basic, target_count)
-        for row, kind in enumerate(kinds):
-            ax = axes[row][col]
+        for k, kind in enumerate(kinds):
+            grow = arow * 3 + k
+            ax = axes[grow][acol]
+            used.add((grow, acol))
             rows, valid = _grid_rows(kind)
             codes = np.zeros((len(rows), len(_DEALERS)))
             for r, (_lbl, p_val, is_soft, is_pair) in enumerate(rows):
@@ -353,25 +371,179 @@ def plot_deviation_heatmaps(specs_agents, filename="agent_policy_deviation", tar
                     else:
                         codes[r, c] = 1
                         txt, color = f"{_CHAR[a]}→{_CHAR[opt]}", "#B71C1C"
-                    ax.text(c, r, txt, ha="center", va="center", fontsize=7,
+                    ax.text(c, r, txt, ha="center", va="center", fontsize=cell_fontsize,
                             color=color, fontweight="bold" if codes[r, c] == 1 else "normal")
 
             ax.imshow(codes, cmap=cmap, vmin=0, vmax=2, aspect="auto")
-            ax.set_xticks(range(len(_DEALERS)), _DEALER_LABELS, fontsize=8)
-            ax.set_yticks(range(len(rows)), [r[0] for r in rows], fontsize=7)
+            ax.set_xticks(range(len(_DEALERS)), _DEALER_LABELS, fontsize=9)
+            ax.set_yticks(range(len(rows)), [r[0] for r in rows], fontsize=9)
             ax.grid(False)
-            if row == 0:
-                ax.set_title(f"{label}\n{agree:.0%} match to Basic", fontsize=12)
-            if col == 0:
-                ax.set_ylabel({"hard": "Hard totals", "soft": "Soft totals",
-                               "pairs": "Pairs"}[kind] + "\n(player)", fontsize=11)
-            if row == len(kinds) - 1:
-                ax.set_xlabel("Dealer upcard")
+            ax.set_ylabel(cat_label[kind], fontsize=11)
+            if k == 0:
+                ax.set_title(f"{label} — {agree:.0%} match to Basic",
+                             fontsize=14, fontweight="bold")
+            if k == len(kinds) - 1:
+                ax.set_xlabel("Dealer upcard", fontsize=10)
 
-    fig.suptitle("Learned policy vs. Basic Strategy  (green = match, red = deviation A→optimal)",
-                 fontsize=14, fontweight="bold")
-    fig.tight_layout(rect=(0, 0, 1, 0.98))
+    # Blank any leftover cells (e.g. an odd number of agents leaves one column empty).
+    for gr in range(3 * n_arows):
+        for gc in range(ncols):
+            if (gr, gc) not in used:
+                axes[gr][gc].axis("off")
+
+    fig.suptitle("Learned policy vs. Basic Strategy   (green = match, red = deviation A→optimal, · = unvisited)",
+                 fontsize=15, fontweight="bold")
+    fig.tight_layout(rect=(0, 0, 1, 0.99))
     _save_fig(fig, filename)
+
+
+def _agents_lookup(label):
+    """(pkl, use_counting) for an AGENTS entry, so the rule-variation charts
+    stay in sync with the AGENTS list (single source of truth for filenames)."""
+    s = next((a for a in AGENTS if a.label == label), None)
+    return (s.pkl, s.use_counting) if s else (None, False)
+
+
+# Rule-variation play agents whose policy deviations we visualise, as
+# (label, pkl, use_counting). Filenames are pulled from AGENTS so that updating
+# the model there (e.g. to the 100M H17/1-Deck pkls) is reflected here too. The
+# standard-rules Off-MC agent is the first entry and doubles as the reference.
+RULE_VARIATION_AGENTS = [
+    ("Standard Off-MC (ref)", *_agents_lookup("Off-MC")),
+    ("Off-MC H17",            *_agents_lookup("Off-MC H17")),
+    ("Off-MC 1-Deck",         *_agents_lookup("Off-MC 1-Deck")),
+]
+
+
+def plot_rule_variation_deviations(agents=RULE_VARIATION_AGENTS,
+                                   filename="rule_variation_deviation"):
+    """Deviation-from-Basic-Strategy heatmaps (identical style to
+    plot_deviation_heatmaps) for the rule-variation agents, with the standard
+    Off-MC agent as a reference block so the rule-induced policy changes stand
+    out against the baseline learning noise."""
+    specs_agents = []
+    for label, pkl, use_counting in agents:
+        if not os.path.exists(os.path.join("results", pkl)):
+            print(f"[skip] {label}: results/{pkl} not found.")
+            continue
+        agent = OffPolicyMonteCarloAgent(player_id=PLAYER_ID, use_counting=use_counting)
+        agent.load(pkl)
+        agent.reward_history = []          # free the large training curve
+        gc.collect()
+        specs_agents.append((label, agent))
+    if specs_agents:
+        plot_deviation_heatmaps(specs_agents, filename=filename)
+
+
+def _reference_action(reference, state, valid):
+    """Greedy action of the diff reference: computed on the fly for Basic
+    Strategy (which keeps no Q-table), or read from the Q-table of a learned
+    agent."""
+    if isinstance(reference, BasicStrategyAgent):
+        p_val, dealer, is_soft, is_pair, _ = state
+        return _optimal_action(reference, p_val, dealer, is_soft, is_pair)
+    return _agent_action(reference, state, valid)
+
+
+def plot_policy_diff(rule_specs, reference, ref_label="reference", target_count=0,
+                     ncols=2, cell_fontsize=11, filename="rule_policy_diff"):
+    """For each (label, rule_agent) in `rule_specs`, highlight only the cells
+    where the rule agent's greedy play differs from `reference` (Basic Strategy
+    or a learned agent), labelled reference->rule. Against Basic Strategy the red
+    cells are the rule agent's departures from the known S17 optimum (rule effect
+    plus that agent's own learning noise, with no reference noise); against a
+    learned agent the shared learning noise instead cancels. Same style as the
+    deviation chart."""
+    kinds = ["hard", "soft", "pairs"]
+    kind_rows = {"hard": 13, "soft": 8, "pairs": 10}
+    cat_label = {"hard": "Hard", "soft": "Soft", "pairs": "Pairs"}
+    cmap = ListedColormap(["#CDEAD4", "#F4A79B", "#E0E0E0"])  # same / changed / unvisited
+
+    n = len(rule_specs)
+    n_arows = math.ceil(n / ncols)
+    height_ratios = [kind_rows[k] for _ in range(n_arows) for k in kinds]
+    fig, axes = plt.subplots(
+        3 * n_arows, ncols,
+        figsize=(6.2 * ncols, 0.2 * sum(height_ratios) + 1.1 * n_arows),
+        gridspec_kw={"height_ratios": height_ratios}, squeeze=False,
+    )
+
+    used = set()
+    for idx, (label, agent) in enumerate(rule_specs):
+        arow, acol = divmod(idx, ncols)
+        changed = compared = 0
+        for k, kind in enumerate(kinds):
+            grow = arow * 3 + k
+            ax = axes[grow][acol]
+            used.add((grow, acol))
+            rows, valid = _grid_rows(kind)
+            codes = np.zeros((len(rows), len(_DEALERS)))
+            for r, (_lbl, p_val, is_soft, is_pair) in enumerate(rows):
+                for c, d in enumerate(_DEALERS):
+                    st = (p_val, d, is_soft, is_pair, target_count)
+                    a = _agent_action(agent, st, valid)
+                    ref = _reference_action(reference, st, valid)
+                    if a is None or ref is None:
+                        codes[r, c] = 2
+                        txt, color = "·", "#888888"
+                    elif a == ref:
+                        codes[r, c] = 0
+                        txt, color = _CHAR[a], "#33691E"
+                        compared += 1
+                    else:
+                        codes[r, c] = 1
+                        txt, color = f"{_CHAR[ref]}→{_CHAR[a]}", "#B71C1C"
+                        changed += 1
+                        compared += 1
+                    ax.text(c, r, txt, ha="center", va="center", fontsize=cell_fontsize,
+                            color=color, fontweight="bold" if codes[r, c] == 1 else "normal")
+            ax.imshow(codes, cmap=cmap, vmin=0, vmax=2, aspect="auto")
+            ax.set_xticks(range(len(_DEALERS)), _DEALER_LABELS, fontsize=9)
+            ax.set_yticks(range(len(rows)), [r[0] for r in rows], fontsize=9)
+            ax.grid(False)
+            ax.set_ylabel(cat_label[kind], fontsize=11)
+            if k == len(kinds) - 1:
+                ax.set_xlabel("Dealer upcard", fontsize=10)
+        frac = changed / compared if compared else 0.0
+        axes[arow * 3][acol].set_title(
+            f"{label}: {changed} cells changed ({frac:.0%})",
+            fontsize=14, fontweight="bold")
+
+    for gr in range(3 * n_arows):
+        for gc in range(ncols):
+            if (gr, gc) not in used:
+                axes[gr][gc].axis("off")
+
+    fig.suptitle(f"Rule-induced policy changes vs. the {ref_label} agent   "
+                 f"(green = same, red = changed {ref_label}→rule, · = unvisited)",
+                 fontsize=15, fontweight="bold")
+    fig.tight_layout(rect=(0, 0, 1, 0.99))
+    _save_fig(fig, filename)
+
+
+def plot_rule_variation_policy_diff(filename="rule_variation_policy_diff"):
+    """Diff each rule-variation agent's play against Basic Strategy, so the red
+    cells are its departures from the known S17 optimum -- the rule's effect
+    (there is no 100M standard agent to diff against, and Basic Strategy is
+    noise-free). Rule filenames come from RULE_VARIATION_AGENTS (i.e. AGENTS)."""
+    def _load(pkl, use_counting):
+        if pkl is None or not os.path.exists(os.path.join("results", pkl)):
+            print(f"[skip] results/{pkl} not found.")
+            return None
+        a = OffPolicyMonteCarloAgent(player_id=PLAYER_ID, use_counting=use_counting)
+        a.load(pkl)
+        a.reward_history = []
+        gc.collect()
+        return a
+
+    reference = BasicStrategyAgent(player_id=PLAYER_ID)          # noise-free S17 optimum
+    rule_specs = []
+    for label, pkl, use_counting in RULE_VARIATION_AGENTS[1:]:   # H17, 1-Deck
+        agent = _load(pkl, use_counting)
+        if agent is not None:
+            rule_specs.append((label, agent))
+    if rule_specs:
+        plot_policy_diff(rule_specs, reference, ref_label="Basic Strategy", filename=filename)
 
 
 # ==========================================================================
@@ -387,23 +559,33 @@ def build_results_table(records):
     return df
 
 
-def plot_ev_forest(records, filename="agent_ev_forest"):
+def plot_ev_forest(records, betting_labels=frozenset(), filename="agent_ev_forest"):
+    """Dot-and-95%-CI plot of EV/hand. Play agents (evaluated with Common Random
+    Numbers) and betting agents (evaluated on a continuous shoe) are coloured
+    differently because they use different evaluation protocols."""
     labels = [r["Agent"] for r in records]
     ev = [r["EV/hand"] for r in records]
     lo = [r["EV_CI_low"] for r in records]
     hi = [r["EV_CI_high"] for r in records]
     y = np.arange(len(labels))[::-1]
 
-    fig, ax = plt.subplots(figsize=(8, 0.9 * len(labels) + 1.5))
-    ax.errorbar(ev, y, xerr=[np.array(ev) - np.array(lo), np.array(hi) - np.array(ev)],
-                fmt="o", color=PALETTE[0], capsize=5, markersize=8, lw=2)
+    fig, ax = plt.subplots(figsize=(8, 0.55 * len(labels) + 1.8))
+    for yi, lab, xi, l, h in zip(y, labels, ev, lo, hi):
+        color = PALETTE[1] if lab in betting_labels else PALETTE[0]
+        ax.errorbar([xi], [yi], xerr=[[xi - l], [h - xi]], fmt="o", color=color,
+                    capsize=5, markersize=8, lw=2)
+        ax.annotate(f"{xi:+.4f}", (xi, yi), textcoords="offset points",
+                    xytext=(0, 9), ha="center", fontsize=9)
     ax.axvline(0, color="black", lw=0.8, ls="--", alpha=0.7)
     ax.set_yticks(y, labels)
-    ax.set_xlabel("Expected value per hand (units)  ±95% CI")
-    ax.set_title("Expected value per hand (Common Random Numbers)", fontweight="bold")
-    for xi, yi in zip(ev, y):
-        ax.annotate(f"{xi:+.4f}", (xi, yi), textcoords="offset points",
-                    xytext=(0, 10), ha="center", fontsize=10)
+    ax.set_xlabel("Expected value per hand (units), $\\pm$95% CI")
+    ax.set_title("Expected value per hand", fontweight="bold")
+    if betting_labels:
+        from matplotlib.lines import Line2D
+        ax.legend(handles=[
+            Line2D([0], [0], marker="o", color=PALETTE[0], lw=0, label="Play (common random numbers)"),
+            Line2D([0], [0], marker="o", color=PALETTE[1], lw=0, label="Betting (continuous shoe)"),
+        ], loc="best", fontsize=9)
     _save_fig(fig, filename)
 
 
@@ -570,7 +752,6 @@ def run_betting_comparison(specs=BETTING_AGENTS, episodes=BETTING_EPISODES, seed
             try:
                 agent.load(spec.pkl)
                 agent.reward_history = []   # drop the huge training curve; unused here
-                import gc
                 gc.collect()
             except FileNotFoundError:
                 print(f"[skip] {spec.label}: '{spec.pkl}' not found "
@@ -588,6 +769,8 @@ def run_betting_comparison(specs=BETTING_AGENTS, episodes=BETTING_EPISODES, seed
         records.append({
             "Agent": spec.label,
             "EV/hand": round(mean, 4),
+            "EV_CI_low": round(lo, 4),
+            "EV_CI_high": round(hi, 4),
             "EV_CI": f"[{lo:+.4f}, {hi:+.4f}]",
             "Avg_bet": round(w.mean(), 3),
             "EV/unit_%": round(mean / w.mean() * 100, 3),   # advantage per unit wagered
@@ -596,14 +779,15 @@ def run_betting_comparison(specs=BETTING_AGENTS, episodes=BETTING_EPISODES, seed
         })
 
     if not records:
-        return
-    df = pd.DataFrame(records)
+        return records
+    df = pd.DataFrame(records).drop(columns=["EV_CI_low", "EV_CI_high"])
     df.to_csv(os.path.join(OUTPUT_DIR, "betting_comparison.csv"), index=False, encoding="utf-8")
     print("\n" + df.to_string(index=False))
     print("Saved: " + os.path.join(OUTPUT_DIR, "betting_comparison.csv"))
 
     plot_bet_ramp(ramps)
     plot_bankroll_timelines(bankrolls, filename="betting_bankroll_timeline")
+    return records
 
 
 # ==========================================================================
@@ -618,7 +802,6 @@ def load_agent(spec):
         # the file, hundreds of MB) and is never used for evaluation. Drop it
         # immediately so several loaded agents don't exhaust RAM.
         agent.reward_history = []
-        import gc
         gc.collect()
     else:
         print(f"[{spec.label}] deterministic / no saved Q-table needed.")
@@ -683,23 +866,34 @@ def main():
     df = build_results_table(records)
     print("\n" + df.to_string(index=False))
 
+    # ---- betting: Thorp's ramp vs. the learned bettor (continuous shoe) ----
+    # Run first so its EV/CI can be folded into the combined forest below.
+    betting_records = run_betting_comparison() or []
+
     # ---- figures ----
-    plot_ev_forest(records)
+    plot_ev_forest(records + betting_records,
+                   betting_labels={r["Agent"] for r in betting_records})
+    
     plot_return_distribution(returns_by_label)
     plot_deviation_heatmaps([(spec.label, agent) for spec, agent in agents
                              if not spec.baseline])
+
+    # Rule-variation policy figures (H17 / 1-Deck, from the 100M pkls via AGENTS):
+    #   - deviation vs Basic Strategy, with the standard agent as a noise reference
+    #   - agent-vs-standard diff, which isolates the cells the rule actually moved
+    plot_rule_variation_deviations()
+    plot_rule_variation_policy_diff()
 
     bankroll_series = {spec.label: STARTING_BANKROLL + np.cumsum(spec._returns)
                        for spec, _ in agents}
     plot_bankroll_timelines(bankroll_series)
 
     # ---- (b) learning curves ----
-    curves = compute_learning_curves(AGENTS)
-    if curves:
-        plot_learning_curves(curves, baseline_ev=returns_by_label[baseline_spec.label].mean())
+    #curves = compute_learning_curves(AGENTS)
+    #if curves:
+    #    plot_learning_curves(curves, baseline_ev=returns_by_label[baseline_spec.label].mean())
 
-    # ---- betting: Thorp's ramp vs. the learned bettor ----
-    run_betting_comparison()
+    #plot_ev_forest(records, filename="agent_ev_forest_no_betting")
 
 
 if __name__ == "__main__":

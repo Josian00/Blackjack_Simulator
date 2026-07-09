@@ -38,7 +38,6 @@ class BasicStrategyAgent(Agent):
                     4: Action.Bet4, 5: Action.Bet5}
 
     def __init__(self, player_id, use_counting=False):
-        # epsilon=0 -> never explores randomly, alpha/gamma unused
         super().__init__(player_id=player_id, epsilon=0.0, alpha=0.0, gamma=1.0,
                           use_counting=use_counting)
 

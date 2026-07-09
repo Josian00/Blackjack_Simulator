@@ -9,9 +9,6 @@ from TableRules import TableRules
 # main class that handles game logic and keeps track of current state
 class GameState:
     def __init__(self, rules: TableRules | None = None, use_betting=False):
-        # Table rules for this session (deck count, penetration, dealer soft-17
-        # behaviour, counting system). Defaults reproduce the original 6-deck,
-        # S17, Hi-Lo game so existing callers (and tests) are unaffected.
         self.rules = rules if rules is not None else TableRules()
 
         self.player_hands: list[Hand] = [Hand()]
@@ -23,12 +20,8 @@ class GameState:
         self.phase: Phase = Phase.PLAYER_TURNS
         self.insurance_hand_idx = 0
 
-        # Internal variables for continuous shoe and card counting
         self.num_decks = self.rules.num_decks
         self.penetration = self.rules.penetration
-        # Dealer draws on a soft 17 (H17) vs stands on all 17s (S17), and the
-        # {card_value: tag} table used for the running count -- both taken from
-        # the active table rules so an experiment can vary either one.
         self.dealer_hits_soft_17 = self.rules.dealer_hits_soft_17
         self.count_values = self.rules.count_values
         self.total_cards = self.num_decks * 52
@@ -36,12 +29,12 @@ class GameState:
         self._shoe_cards: list = []
         self.needs_shuffle = True
         self.running_count = 0
+        # Separate side counts of fives and aces seen since the last shuffle
+        self.fives_seen = 0
+        self.aces_seen = 0
 
         self.use_betting = use_betting
 
-    # ==========================================
-    # SHOE & COUNTING LOGIC
-    # ==========================================
     
     def _generate_shoe(self):
         """Creates a multi-deck shoe (one fresh 52-card deck per deck)."""
@@ -54,37 +47,42 @@ class GameState:
         if self.needs_shuffle or len(self._shoe_cards) < self.reshuffle_threshold:
             self._shoe_cards = self._generate_shoe()
             random.shuffle(self._shoe_cards)
-            self.running_count = 0  
+            self.running_count = 0
+            self.fives_seen = 0
+            self.aces_seen = 0
             self.needs_shuffle = False
 
     def _update_count(self, card):
-        # Add this card's tag under the active point-count system (Hi-Lo by
-        # default; e.g. Wong Halves for a richer, fractional count). Keyed by
-        # the card's blackjack value (2-10, or 11 for an Ace) -- matching on
-        # str(card) is unsafe because the suit names HEART/DIAMOND/SPADE contain
-        # an 'A', which used to count neutral 7-9s of those suits as -1 and
-        # biased every shoe negative.
         self.running_count += self.count_values.get(card.number_value, 0)
+        if card.number_value == 5:
+            self.fives_seen += 1
+        elif card.number_value == 11:
+            self.aces_seen += 1
+
+    def _side_count(self, seen: int, clamp: int = 3) -> int:
+        unseen = len(self._shoe_cards)
+        decks_left = max(unseen / 52.0, 0.25)
+        remaining = self.num_decks * 4 - seen
+        deviation = round(remaining / decks_left - 4)
+        return max(-clamp, min(clamp, deviation))
+
+    @property
+    def five_side_count(self) -> int:
+        return self._side_count(self.fives_seen)
+
+    @property
+    def ace_side_count(self) -> int:
+        return self._side_count(self.aces_seen)
 
     @property
     def true_count(self) -> int:
-        """
-        Thorp's Complete Point-Count (High-Low Index).
-        Formula: (Point Total / Total Unseen Cards) * 100
-
-        Rounded to an integer index (clamped by the agents to [-10, 10]); this
-        is the count all the saved agents were trained on.
-        """
-        # shoe stores total of unseen cards
         unseen_cards = len(self._shoe_cards)
         if unseen_cards == 0:
             return 0
-        # calculate as stated in complete point count system
         return round((self.running_count / unseen_cards) * 100)
 
     @property
     def cards_remaining(self) -> int:
-        """Number of undealt cards left in the shoe."""
         return len(self._shoe_cards)
 
     def draw_card(self, hidden=False):
@@ -96,9 +94,7 @@ class GameState:
             self._update_count(card)
         return card
 
-    # ==========================================
-    # CORE GAME FLOW
-    # ==========================================
+    # core game
 
     def start(self, playerIds : list[int]):
         self.shuffle_if_needed()
@@ -308,8 +304,6 @@ class GameState:
         return None
     
     def _dealer_should_hit(self) -> bool:
-        """Dealer always draws below 17. On a soft 17 it draws only under the
-        H17 rule; otherwise it stands on all 17s (S17)."""
         value = self.dealer_hand.get_value()
         if value < 17:
             return True

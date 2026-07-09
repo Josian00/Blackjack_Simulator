@@ -29,8 +29,6 @@ class Blackjack_env:
             player_ids: list[int] | None = None,
             bets: dict[int, float] | None = None
     ) -> None:
-        """Advance-only reset (no observation built). Shared by the human-facing
-        reset() and the fast RL path."""
         if player_ids is not None:
             self.player_ids = list(player_ids)
 
@@ -48,8 +46,6 @@ class Blackjack_env:
         return self.get_state()
 
     def _advance(self, action: Action) -> None:
-        """Apply one action to the game (no observation built). Shared by the
-        human-facing step() and the fast RL path."""
         if self.game_state.phase == Phase.FINISHED:
             raise RuntimeError("Round already finished. Call reset().")
 
@@ -71,10 +67,6 @@ class Blackjack_env:
             self.last_payouts = self.game_state.evaluateHands()
 
     def rl_observation(self) -> dict[str, Any]:
-        """Compact, allocation-light observation for the RL loop: only the
-        numeric features the agents actually consume, read straight off the game
-        objects (no card->string formatting, no full per-hand/per-player dict,
-        no action-name list). The verbose get_state() is unchanged for humans."""
         gs = self.game_state
 
         if gs.phase == Phase.FINISHED:
@@ -83,7 +75,8 @@ class Blackjack_env:
             self.last_payouts = gs.evaluateHands()
 
         if gs.phase == Phase.BETTING:
-            return {"phase": "BETTING", "true_count": gs.true_count}
+            return {"phase": "BETTING", "true_count": gs.true_count,
+                    "five_count": gs.five_side_count, "ace_count": gs.ace_side_count}
 
         idx = gs.current_hand_idx
         active = None

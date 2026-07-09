@@ -1,15 +1,23 @@
+"""
+DoubleQLearningAgent.py
+
+Double Q-Learning. Plain Q-Learning bootstraps off ``max_a Q(s', a)``, which
+systematically over-estimates action values because the same noisy Q-table is
+used both to pick the best next action and to value it. Double Q-Learning removes
+that maximisation bias by keeping two independent tables: on each step one table
+is updated toward a target valued by the *other* table (one selects the greedy
+action, the other evaluates it). ``self.Q`` mirrors the average of the two so the
+shared plotting and policy-extraction code in ``Agent`` works unchanged. Only the
+action selection (``_greedy_action``) and the update (``_learn_step``) differ
+from the base ``TDAgent``; trajectory recording is inherited.
+"""
+
 import random
 
 from TDAgent import TDAgent
-from Entitys.Action import Action
 
 
 class DoubleQLearningAgent(TDAgent):
-    """Double Q-Learning: two value tables remove the maximization bias of
-    plain Q-Learning. One table is updated per step; the other evaluates the
-    greedy action. ``self.Q`` mirrors their average for the shared plotting /
-    policy-extraction code in the base ``Agent``."""
-
     def __init__(self, player_id, epsilon=0.1, alpha=None, gamma=1.0, use_counting=False):
         super().__init__(player_id=player_id, epsilon=epsilon, alpha=alpha,
                          gamma=gamma, use_counting=use_counting)
@@ -19,29 +27,17 @@ class DoubleQLearningAgent(TDAgent):
     def _ensure_state_exists(self, state, legal_actions):
         for table in (self.Q, self.Q1, self.Q2):
             table.setdefault(state, {})
-        for a in legal_actions:
-            for table in (self.Q, self.Q1, self.Q2):
+            for a in legal_actions:
                 table[state].setdefault(a, 0.0)
 
-    def choose_action(self, state, legal_actions):
-        actions = list(legal_actions)
-
-        if len(actions) == 1 and actions[0] == Action.Skip:
-            return Action.Skip
-        if Action.Skip in actions and len(actions) > 1 and Action.Insurance not in actions:
-            actions.remove(Action.Skip)
-
-        self._ensure_state_exists(state, actions)
-
-        if random.random() < self.epsilon:
-            return random.choice(actions)
-
+    def _greedy_action(self, state, actions):
         q_sum = {a: self.Q1[state][a] + self.Q2[state][a] for a in actions}
         max_q = max(q_sum.values())
         best_actions = [a for a, q in q_sum.items() if q == max_q]
         return random.choice(best_actions)
 
     def _learn_step(self, state, action, step_reward, next_state, next_actions, history, t):
+        # Update one table; value its greedy next action with the other table.
         if random.random() < 0.5:
             q_update, q_eval = self.Q1, self.Q2
         else:
